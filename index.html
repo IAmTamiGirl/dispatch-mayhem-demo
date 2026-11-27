@@ -1,0 +1,746 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Dispatch Mayhem</title>
+<style>
+.dispatch-mayhem {
+  color-scheme: dark;
+  background: #101820;
+  color: #f2f6f8;
+  font: 400 1rem/1.55 system-ui, sans-serif;
+  padding: clamp(1rem, 4vw, 3rem);
+  border-radius: 1rem;
+  max-width: 78rem;
+  margin: 1rem auto;
+  text-align: left;
+}
+.dispatch-mayhem, .dispatch-mayhem * { box-sizing: border-box; }
+.dispatch-mayhem h2, .dispatch-mayhem h3, .dispatch-mayhem h4 { color: inherit; font-family: inherit; line-height: 1.15; margin: 0 0 .65rem; }
+.dispatch-mayhem h2 { font-size: clamp(2rem, 6vw, 4.5rem); font-weight: 850; }
+.dispatch-mayhem h3 { font-size: clamp(1.25rem, 3vw, 2rem); }
+.dispatch-mayhem p { margin: 0 0 1rem; }
+.dispatch-mayhem .dm-header { border-bottom: 1px solid #415462; margin-bottom: 1.25rem; }
+.dispatch-mayhem .dm-header p { color: #acd9df; }
+.dispatch-mayhem .dm-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(14rem, 1fr); gap: 1rem; align-items: start; }
+.dispatch-mayhem .dm-panel { background: #1a2833; border: 1px solid #415462; border-radius: .8rem; padding: clamp(1rem, 3vw, 2rem); }
+.dispatch-mayhem .dm-level, .dispatch-mayhem .dm-score { color: #9dece4; font-weight: 750; }
+.dispatch-mayhem .dm-priority { display: inline-block; padding: .2rem .65rem; border: 1px solid currentColor; border-radius: .25rem; font-weight: 750; }
+.dispatch-mayhem .dm-urgent { color: #ffb1b5; }
+.dispatch-mayhem .dm-high { color: #ffdb91; }
+.dispatch-mayhem .dm-normal { color: #a9deff; }
+.dispatch-mayhem .dm-choices { display: grid; gap: .65rem; }
+.dispatch-mayhem button { background: #213b47; border: 1px solid #67909e; border-radius: .45rem; color: #fff; font: inherit; font-weight: 650; min-height: 44px; padding: .65rem .9rem; cursor: pointer; white-space: normal; text-align: left; }
+.dispatch-mayhem button:hover { background: #315260; }
+.dispatch-mayhem :focus-visible { outline: 3px solid #ffdb91; outline-offset: 3px; }
+.dispatch-mayhem .dm-feedback { border-inline-start: 3px solid #9dece4; padding: .8rem; background: #15212a; }
+.dispatch-mayhem label { display: block; margin: .8rem 0; }
+.dispatch-mayhem meter { display: block; width: 100%; height: .8rem; }
+.dispatch-mayhem meter::-webkit-meter-optimum-value { background: #88ded2; }
+.dispatch-mayhem meter::-moz-meter-bar { background: #88ded2; }
+.dispatch-mayhem .dm-chaos::-webkit-meter-optimum-value { background: #ffb589; }
+.dispatch-mayhem .dm-chaos::-moz-meter-bar { background: #ffb589; }
+@media (max-width: 44rem) { .dispatch-mayhem .dm-layout { grid-template-columns: minmax(0, 1fr); } }
+.dispatch-mayhem {
+  background: radial-gradient(ellipse at top right, #173645, #101820 58%);
+  border: 1px solid #415462;
+}
+.dispatch-mayhem .dm-header { position: relative; padding-bottom: .75rem; }
+.dispatch-mayhem .dm-eyebrow, .dispatch-mayhem .dm-clock {
+  color: #9dece4;
+  font: 700 .85rem/1.5 ui-monospace, monospace;
+  letter-spacing: .08em;
+}
+.dispatch-mayhem .dm-muted { color: #c3d1da; }
+.dispatch-mayhem .dm-difficulties {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: .75rem;
+}
+.dispatch-mayhem .dm-difficulty {
+  padding: 1rem;
+  background: #14212b;
+  border: 1px solid #415462;
+  border-radius: .45rem;
+}
+.dispatch-mayhem .dm-difficulty:first-child { border-color: #88ded2; }
+.dispatch-mayhem .dm-toggle[aria-pressed="true"] { border-color: #88ded2; color: #9dece4; }
+.dispatch-mayhem .dm-toggle[aria-pressed="true"]::after { content: " · On"; }
+.dispatch-mayhem .dm-toggle[aria-pressed="false"]:not(:disabled)::after { content: " · Muted"; }
+.dispatch-mayhem .dm-good { --dm-meter-color: #88ded2; }
+.dispatch-mayhem .dm-watch { --dm-meter-color: #ffd482; }
+.dispatch-mayhem .dm-risk { --dm-meter-color: #ff929b; }
+.dispatch-mayhem meter::-webkit-meter-bar { background: #111b23; border: 1px solid #415462; }
+.dispatch-mayhem meter::-webkit-meter-optimum-value { background: var(--dm-meter-color, #88ded2); }
+.dispatch-mayhem meter::-moz-meter-bar { background: var(--dm-meter-color, #88ded2); }
+.dispatch-mayhem .dm-meter-animated {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+}
+.dispatch-mayhem .dm-meter-track {
+  display: block;
+  height: .8rem;
+  border: 1px solid #415462;
+  background: #111b23;
+  border-radius: 1rem;
+  overflow: hidden;
+}
+.dispatch-mayhem .dm-meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--dm-meter-color, #88ded2);
+  transition: width .36s ease-out;
+}
+.dispatch-mayhem .dm-pulse { animation: dm-score-change .48s ease-out; }
+.dispatch-mayhem .dm-rank { color: #9dece4; font-size: 1.5rem; font-weight: 800; }
+.dispatch-mayhem .dm-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.dispatch-mayhem ul { margin: 0 0 1rem; padding-inline-start: 1.4rem; }
+@keyframes dm-score-change { from { opacity: .66; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .dispatch-mayhem .dm-pulse { animation: none; }
+  .dispatch-mayhem .dm-meter-fill { transition: none; }
+}
+
+</style>
+<main class="dispatch-mayhem" data-dispatch-mayhem>Loading Dispatch Mayhem…</main>
+<noscript>Enable JavaScript to play Dispatch Mayhem.</noscript>
+<script>
+(function (scope) {
+  "use strict";
+  const scenarios = [
+    {
+      id: "gas", tier: "urgent", category: "Safety",
+      priority: "Immediate safety escalation", title: "Gas odor at the bakery",
+      prompt: "A bakery manager reports a strong gas smell by a rooftop unit. The lunch rush has started and the manager asks whether to reset the unit.",
+      answers: [
+        {"label":"Follow the emergency protocol and tell the caller to leave the area and call emergency services from a safe location.","feedback":"Good call. This goes to emergency responders first. Keep your technician clear until the site is released.","points":10,"effects":{"safety":16,"chaos":-9}},
+        {"label":"Dispatch the closest tech to investigate outdoors while the manager keeps customers inside.","feedback":"Your tech is not a gas detector. A suspected leak calls for emergency escalation before service.","points":-4,"effects":{"safety":-32,"chaos":20},"critical":true},
+        {"label":"Have the manager shut the unit down at its local controls before starting emergency escalation.","feedback":"Operating the unit can create risk. Start emergency escalation from a safe location.","points":-4,"effects":{"safety":-40},"critical":true},
+        {"label":"Start the emergency escalation without confirming the caller has reached a safe location.","feedback":"Confirm the caller can make the emergency call from a safe location.","points":6,"effects":{"safety":3}}
+      ]
+    },
+    {
+      id: "clinic", tier: "high", category: "Prioritization",
+      priority: "Critical operations", title: "Clinic losing cooling",
+      prompt: "A clinic reports rising temperatures in a treatment area. An office tenant also has no cooling. Both want the only available technician.",
+      answers: [
+        {"label":"Confirm the clinic’s affected activities and contingency plan, then prioritize it and update the office tenant.","feedback":"You dispatched by operational impact and gave both customers a plan. The board can breathe again.","points":10,"effects":{"customer":10,"chaos":-8}},
+        {"label":"Keep the office in its existing appointment slot while you wait for the clinic to call back with more details.","feedback":"The phone queue is not a priority system. Confirm the clinic impact before assigning the only tech.","points":2,"effects":{"customer":-10,"chaos":8}},
+        {"label":"Book the two calls back-to-back using travel time alone to set both arrival windows.","feedback":"One technician cannot clone themselves. Give honest windows and agree on update times.","points":-4,"effects":{"customer":-15}},
+        {"label":"Hold the technician for the clinic pending triage, then update the office.","feedback":"Good provisional priority. Update the office while you verify the clinic impact.","points":6,"effects":{"chaos":-4}}
+      ]
+    },
+    {
+      id: "parts", tier: "normal", category: "Profitability",
+      priority: "Parts and scheduling", title: "The missing drive",
+      prompt: "An installer is heading to a warehouse to replace a failed variable-frequency drive. The supplier says the replacement might be on the shelf.",
+      answers: [
+        {"label":"Confirm model compatibility and physical stock, reserve the drive, then coordinate the arrival.","feedback":"You saved a paid trip and a dramatic reading of an empty shelf label.","points":10,"effects":{"profit":13,"tech":8}},
+        {"label":"Send the tech and let them check stock on arrival.","feedback":"Maybe is an expensive inventory status. Verify and reserve the part before consuming travel time.","points":2,"effects":{"tech":-10,"profit":-7}},
+        {"label":"Order the supplier’s suggested substitute using the matching horsepower rating, then confirm the controls requirements on-site.","feedback":"A box that looks right can still be very wrong. Confirm compatibility and keep the quote conditional.","points":-4,"effects":{"profit":-15}},
+        {"label":"Reserve the likely part provisionally and hold the truck until compatibility is confirmed.","feedback":"Good hold. Verify the part and communicate a revised arrival window.","points":6,"effects":{"profit":5}}
+      ]
+    },
+    {
+      id: "roof", tier: "urgent", category: "Safety",
+      priority: "Access and weather hold", title: "Lightning over the roof",
+      prompt: "A technician is about to access a roof when lightning moves in. The customer is pressing for an immediate repair.",
+      answers: [
+        {"label":"Pause rooftop work, follow the weather safety procedure, and agree on the next update.","feedback":"The roof will still be there after the storm. Your technician needs to be too.","points":10,"effects":{"safety":17,"customer":4}},
+        {"label":"Have the tech stage tools on the roof so work can begin quickly.","feedback":"Staging is rooftop work too. Keep the tech clear until your safety procedure allows access.","points":-4,"effects":{"safety":-33},"critical":true},
+        {"label":"Let the tech make a short site assessment from the roof if the rain has eased.","feedback":"Rain easing does not clear a lightning hazard. Follow the weather safety hold.","points":-4,"effects":{"safety":-38,"chaos":12},"critical":true},
+        {"label":"Pause rooftop work and move the tech to another call with no scheduled check-in.","feedback":"The safety hold is right. Set a weather reassessment time before rerouting.","points":6,"effects":{"safety":9,"customer":-4}}
+      ]
+    },
+    {
+      id: "warranty", tier: "normal", category: "Profitability",
+      priority: "Authorization", title: "The mysterious warranty",
+      prompt: "A property manager claims a compressor repair is under warranty and wants parts ordered immediately. The service history is incomplete.",
+      answers: [
+        {"label":"Verify equipment, coverage, exclusions, and approval authority before committing costs.","feedback":"You checked who pays for what before creating an invoice-shaped surprise.","points":10,"effects":{"profit":13,"customer":5}},
+        {"label":"Order parts and sort out coverage when the invoice arrives.","feedback":"That is paperwork roulette. Verify coverage and get authorization before committing spend.","points":2,"effects":{"profit":-13}},
+        {"label":"Quote the job as covered based on the manager’s prior warranty claim for similar equipment.","feedback":"A fast promise can become a slow dispute. Confirm coverage and communicate the next checkpoint.","points":-4,"effects":{"profit":-16,"customer":-4}},
+        {"label":"Verify parts coverage and wait to clarify who can authorize labor.","feedback":"You protected the parts spend. Clarify labor and authorization before releasing the job.","points":6,"effects":{"profit":5}}
+      ]
+    },
+    {
+      id: "skills", tier: "high", category: "Routing",
+      priority: "Skills and availability", title: "Wrong tech, right ZIP code",
+      prompt: "A supermarket needs controls troubleshooting. A nearby junior tech lacks controls experience. A qualified tech is finishing a job across town.",
+      answers: [
+        {"label":"Confirm the qualified tech’s availability and give the customer an ETA and contingency options.","feedback":"You dispatched for a first-time fix. The map pin alone never passed controls training.","points":10,"effects":{"tech":15,"customer":7}},
+        {"label":"Send the junior tech alone because they’re nearby.","feedback":"A short drive can create a long outage. Match the job requirements to the tech or arrange qualified support.","points":2,"effects":{"tech":-13,"chaos":7}},
+        {"label":"Move the controls specialist immediately and have the junior tech take over the active job before confirming its status.","feedback":"You may create a second outage. Confirm a safe handoff and communicate the revised schedule.","points":-4,"effects":{"customer":-9,"tech":-7}},
+        {"label":"Ask the qualified tech to triage remotely while the junior technician collects equipment details.","feedback":"A useful bridge if the junior stays in scope. Confirm ownership and the ETA.","points":6,"effects":{"tech":5}}
+      ]
+    },
+    {
+      id: "eta", tier: "normal", category: "Customer communication",
+      priority: "Customer communication", title: "The disappearing arrival window",
+      prompt: "A technician will miss a promised arrival window after finding a second fault on the current call.",
+      answers: [
+        {"label":"Contact the waiting customer now with a realistic window and a specific next update time.","feedback":"You got ahead of the callback. That is cheaper than a customer running their own search party.","points":10,"effects":{"customer":15,"chaos":-7}},
+        {"label":"Wait for the customer to call before updating the ticket.","feedback":"Silence invites repeat calls. Give the customer a proactive update.","points":2,"effects":{"customer":-11}},
+        {"label":"Keep the original arrival window until the tech can give you a firm departure time.","feedback":"You can flag a delay before you have a precise ETA. Give an update time you control.","points":-4,"effects":{"customer":-18,"chaos":8}},
+        {"label":"Notify the customer immediately without committing to a next update time.","feedback":"Early notice helps. Give the customer an update time you control.","points":6,"effects":{"customer":5}}
+      ]
+    },
+    {
+      id: "quote", tier: "normal", category: "Profitability",
+      priority: "Scope and margin", title: "Small job, big scope",
+      prompt: "A tenant asks the tech to repair two extra units while on-site. Only one unit was authorized by the property manager.",
+      answers: [
+        {"label":"Document the additional scope and obtain approval and pricing before adding it to the work order.","feedback":"You protected the relationship and the invoice. Future accounting thanks you.","points":10,"effects":{"profit":14,"tech":5}},
+        {"label":"Use the tenant’s verbal approval and separate the extra units onto their own invoice.","feedback":"Surprise line items are not a customer loyalty program. Get authorization first.","points":2,"effects":{"profit":-15,"customer":-8}},
+        {"label":"Decline and close the request without informing the property manager.","feedback":"You can protect the scope and still help. Document the request and route it to the approver.","points":-4,"effects":{"customer":-9}},
+        {"label":"Document the extra units and offer another visit without checking today’s approval availability.","feedback":"Scope is protected. Same-day approval might save another trip.","points":6,"effects":{"profit":5,"tech":-2}}
+      ]
+    },
+    {
+      id: "access", tier: "high", category: "Safety",
+      priority: "Secure access", title: "Locked out after hours",
+      prompt: "An office building is overheating. The tech arrives after hours, but the approved access contact isn’t answering.",
+      answers: [
+        {"label":"Use the documented escalation contacts and update the customer while waiting for authorized access.","feedback":"You kept the ticket moving without turning a service call into a security incident.","points":10,"effects":{"safety":10,"customer":7}},
+        {"label":"Ask an employee leaving for the night to let the tech in using their badge.","feedback":"A lanyard is not access authorization. Follow the site protocol.","points":-4,"effects":{"safety":-28},"critical":true},
+        {"label":"Release the tech to the next job and ask the tenant to open a fresh ticket in the morning.","feedback":"A failed first call is not the end of the playbook. Check the escalation path before closing.","points":-4,"effects":{"customer":-11,"profit":-6}},
+        {"label":"Hold the tech in the lobby and ask the caller for an approved escort.","feedback":"Good access control. Try the documented escalation contacts in parallel.","points":6,"effects":{"safety":7,"tech":-4}}
+      ]
+    },
+    {
+      id: "handoff", tier: "high", category: "Handoffs",
+      priority: "Shift handoff", title: "Friday’s unfinished business",
+      prompt: "Two calls remain open at shift change. One needs a callback by 5 p.m. and one is waiting for a part confirmation.",
+      answers: [
+        {"label":"Assign owners, record deadlines and contingencies, and confirm the next dispatcher received the handoff.","feedback":"The next shift gets a dispatch board instead of a scavenger hunt.","points":10,"effects":{"chaos":-14,"customer":8}},
+        {"label":"Leave a general note that both customers are waiting.","feedback":"Waiting for what, by when, and owned by whom? A handoff needs all three.","points":2,"effects":{"chaos":9}},
+        {"label":"Close the tickets at shift change and schedule a general follow-up task for tomorrow.","feedback":"The status board should describe reality. Keep open work visible with explicit ownership.","points":-4,"effects":{"chaos":18,"customer":-12}},
+        {"label":"Assign the callback to the next dispatcher and leave the parts check in the shared inbox.","feedback":"One task has an owner. Give the parts check the same treatment.","points":6,"effects":{"chaos":-4}}
+      ]
+    },
+    {
+      id: "heat", tier: "high", category: "Prioritization",
+      priority: "Priority call", title: "Florida heat advisory",
+      prompt: "A warehouse loses break-room cooling during an extreme heat advisory. An alternate cooled room is available.",
+      answers: [
+        {"label":"Confirm the fallback is open and prioritize by exposure; agree on a check-in.","feedback":"You took care of the people while the repair got moving.","points":10,"effects":{"chaos":-11,"customer":9},"badge":"florida"},
+        {"label":"Send a qualified tech and ask the site to call back if conditions worsen.","feedback":"The repair is moving. Confirm the fallback and schedule your own check-in.","points":6,"effects":{"tech":5}},
+        {"label":"Put the call in the regular queue because production continues.","feedback":"A running warehouse can still have serious exposure concerns.","points":2,"effects":{"chaos":12}},
+        {"label":"Promise repair before the next scheduled break.","feedback":"Diagnosis and parts are unknown. Promise an update you control.","points":-4,"effects":{"customer":-13}}
+      ]
+    },
+    {
+      id: "storm", tier: "high", category: "Routing",
+      priority: "Priority call", title: "Flooded access road",
+      prompt: "A Florida retail center needs service after a storm. The assigned tech is approaching a road closure.",
+      answers: [
+        {"label":"Verify an open route with the site and revise the ETA.","feedback":"The best route is the one the truck can actually drive.","points":10,"effects":{"tech":14,"customer":7},"badge":"florida"},
+        {"label":"Hold the tech until the manager confirms another approach.","feedback":"A safe hold. Tell the waiting tenant what is happening.","points":6,"effects":{"tech":4,"customer":-3}},
+        {"label":"Let the tech find a detour while you call the site.","feedback":"That puts route planning on paid windshield time.","points":2,"effects":{"tech":-9,"profit":-5}},
+        {"label":"Assign another tech coming from the same direction to preserve the ETA.","feedback":"Two trucks facing the same closure still make zero arrivals.","points":-4,"effects":{"tech":-14,"customer":-8}}
+      ]
+    },
+    {
+      id: "water", tier: "urgent", category: "Safety",
+      priority: "Immediate safety escalation", title: "Water at the electrical room",
+      prompt: "A fan-coil leak has reached an electrical room entrance. The site wants your HVAC tech inside immediately.",
+      answers: [
+        {"label":"Keep people clear and follow site emergency procedures until authorized personnel clear access.","feedback":"Getting there first does not grant electrical clearance.","points":10,"effects":{"safety":17,"chaos":-8}},
+        {"label":"Stage the tech at a safe location and wait for the building engineer without updating the tenant.","feedback":"Safe staging helps. Assign escalation and tell the tenant about the hold.","points":6,"effects":{"safety":8,"customer":-4}},
+        {"label":"Authorize entry because the technician has waterproof boots.","feedback":"Footwear is not electrical clearance.","points":-4,"effects":{"safety":-36,"chaos":17},"critical":true},
+        {"label":"Send the tech elsewhere and leave the leak in the standard queue.","feedback":"A hold still needs emergency escalation and clear ownership.","points":-4,"effects":{"safety":-12,"chaos":9}}
+      ]
+    },
+    {
+      id: "freeze", tier: "high", category: "Prioritization",
+      priority: "Priority call", title: "Freezer alarm at inventory",
+      prompt: "A grocery freezer is warming. An older lobby comfort call is waiting and there is another freezer on-site.",
+      answers: [
+        {"label":"Confirm the store’s product protection plan and send a refrigeration-qualified tech first.","feedback":"You reduced exposure without promising the product was safe.","points":10,"effects":{"profit":11,"chaos":-10}},
+        {"label":"Send refrigeration support first without asking about inventory protection.","feedback":"Good assignment. Confirm the site is protecting inventory now.","points":6,"effects":{"tech":5}},
+        {"label":"Take the lobby first because it has waited longer.","feedback":"Age matters after risk and contingencies are understood.","points":2,"effects":{"profit":-12,"customer":-8}},
+        {"label":"Send a comfort-only technician to both calls to combine trips.","feedback":"A combined route helps only when the required skills match.","points":-4,"effects":{"tech":-13}}
+      ]
+    },
+    {
+      id: "traffic", tier: "normal", category: "Routing",
+      priority: "Scheduled service", title: "Two calls across town",
+      prompt: "Two qualified techs can take a tower call. The closer one is blocked by rush-hour traffic; the other is finishing nearby.",
+      answers: [
+        {"label":"Compare drive and release times and confirm access before assigning.","feedback":"The shortest route was measured in minutes, not miles.","points":10,"effects":{"tech":15,"customer":5},"badge":"gps"},
+        {"label":"Set a provisional assignment for the finishing tech pending release.","feedback":"Good provisional assignment. Confirm access before promising an arrival.","points":6,"effects":{"tech":6}},
+        {"label":"Assign by mileage and keep the advertised arrival window.","feedback":"Mileage is a poor clock on a gridlocked freeway.","points":2,"effects":{"tech":-9,"customer":-4}},
+        {"label":"Hold the job until rush hour ends without checking the other tech.","feedback":"You bought predictable roads by sacrificing a workable appointment.","points":-4,"effects":{"customer":-11}}
+      ]
+    },
+    {
+      id: "dock", tier: "normal", category: "Routing",
+      priority: "Scheduled service", title: "Dock booking required",
+      prompt: "A tower requires a dock reservation. Your tech is transporting a large motor.",
+      answers: [
+        {"label":"Book the dock and confirm vehicle access before aligning pickup and travel.","feedback":"You spared the motor an unscheduled tour of downtown.","points":10,"effects":{"tech":11,"profit":8},"badge":"gps"},
+        {"label":"Send the tech to approved staging while you check dock availability.","feedback":"Staging can buy time. Set a cutoff for paid waiting.","points":6,"effects":{"tech":4,"profit":-3}},
+        {"label":"Use the standard arrival instructions and have the tech call from the curb.","feedback":"The curb is not a dock reservation.","points":2,"effects":{"tech":-11,"chaos":5}},
+        {"label":"Transfer the motor to a smaller vehicle without checking its load capacity.","feedback":"A smaller vehicle is only useful when the load and access requirements fit.","points":-4,"effects":{"tech":-8,"profit":-7}}
+      ]
+    },
+    {
+      id: "overtime", tier: "normal", category: "Profitability",
+      priority: "Scheduled service", title: "After-hours approval",
+      prompt: "A tenant requests overtime service. Backup cooling is working and the contract lists a separate overtime approver.",
+      answers: [
+        {"label":"Confirm backup capacity and offer priced overtime or a scheduled visit through the approver.","feedback":"The customer got real options with the costs attached.","points":10,"effects":{"profit":14,"customer":5}},
+        {"label":"Reserve an overtime slot while contacting the designated approver.","feedback":"A provisional hold helps. Give it a cutoff so the tech is not left waiting.","points":6,"effects":{"profit":4,"tech":-2}},
+        {"label":"Dispatch on the tenant’s verbal approval and reconcile later.","feedback":"The person with the problem may not be authorized to approve the premium.","points":2,"effects":{"profit":-13}},
+        {"label":"Move it to tomorrow without checking backup performance.","feedback":"Avoiding overtime can cost the account if the backup is marginal.","points":-4,"effects":{"customer":-11}}
+      ]
+    },
+    {
+      id: "rental", tier: "high", category: "Profitability",
+      priority: "Priority call", title: "Temporary cooling quote",
+      prompt: "A banquet hall has an event tomorrow. A rental vendor needs a deposit and the replacement motor is backordered.",
+      answers: [
+        {"label":"Verify rental capacity, power, delivery, price, and approval before booking.","feedback":"A saved event needs equipment that works and a cost someone approved.","points":10,"effects":{"profit":14,"customer":8}},
+        {"label":"Hold a refundable reservation while confirming the requirements.","feedback":"Good bridge. Verify the refund terms and the decision deadline.","points":6,"effects":{"profit":5,"chaos":-3}},
+        {"label":"Pay the deposit as soon as a unit is available.","feedback":"Availability does not guarantee compatibility or authorization.","points":2,"effects":{"profit":-14}},
+        {"label":"Wait for the final motor ETA before discussing the rental.","feedback":"Permanent repair and temporary recovery can be planned in parallel.","points":-4,"effects":{"customer":-11}}
+      ]
+    },
+    {
+      id: "callback", tier: "normal", category: "Customer communication",
+      priority: "Scheduled service", title: "Second breakdown, same tenant",
+      prompt: "A tenant calls upset after the same air handler stops the day after repair.",
+      answers: [
+        {"label":"Acknowledge the repeat issue, capture symptoms, and give a named callback owner and time.","feedback":"This callback has a person, a clock, and a purpose.","points":10,"effects":{"customer":15,"chaos":-6}},
+        {"label":"Ask the supervisor to review and tell the tenant you escalated.","feedback":"Good escalation. Commit to when they will hear from you.","points":6,"effects":{"customer":5}},
+        {"label":"Book a standard visit and promise warranty coverage.","feedback":"Coverage and cause need review. Avoid creating another dispute.","points":2,"effects":{"profit":-9,"customer":-6}},
+        {"label":"Send a generic ticket confirmation and move on to the next call.","feedback":"The tenant already knows how to open a ticket.","points":-4,"effects":{"customer":-12}}
+      ]
+    },
+    {
+      id: "venue", tier: "high", category: "Customer communication",
+      priority: "Priority call", title: "Doors open in two hours",
+      prompt: "A venue has partial cooling. Diagnosis can start soon but the tech cannot confirm the parts needed.",
+      answers: [
+        {"label":"Set a diagnosis window and checkpoint and discuss the venue fallback.","feedback":"An honest checkpoint beats an ETA made of duct tape.","points":10,"effects":{"customer":14,"chaos":-7}},
+        {"label":"Give the diagnosis window and leave fallback discussion to the tech.","feedback":"The ETA helps. Start planning fallback before the tech arrives.","points":6,"effects":{"customer":5}},
+        {"label":"Offer the arrival time as the likely restoration time.","feedback":"Arrival and restoration are different promises.","points":2,"effects":{"customer":-14}},
+        {"label":"Send the customer straight to sales to quote replacement.","feedback":"The immediate need is triage and a viable contingency.","points":-4,"effects":{"customer":-8,"chaos":7}}
+      ]
+    },
+    {
+      id: "notes", tier: "normal", category: "Handoffs",
+      priority: "Scheduled service", title: "Three duplicate tickets",
+      prompt: "A manager, tenant and BAS alert open separate tickets for one rooftop unit.",
+      answers: [
+        {"label":"Link the tickets, retain contact and alarm details, and assign one owner.","feedback":"One fault needs one accountable dispatch record.","points":10,"effects":{"chaos":-13,"tech":9}},
+        {"label":"Close duplicates after copying the tenant phone number.","feedback":"Consolidation helps. Preserve the alarm and manager details too.","points":6,"effects":{"chaos":-5,"customer":-3}},
+        {"label":"Keep each ticket active for independent follow-up.","feedback":"Independent tickets can turn into independent trucks.","points":2,"effects":{"chaos":12,"tech":-10}},
+        {"label":"Cancel the automated alert because the tenant called later.","feedback":"A newer report does not replace fault evidence.","points":-4,"effects":{"chaos":6,"tech":-5}}
+      ]
+    },
+    {
+      id: "approval", tier: "normal", category: "Handoffs",
+      priority: "Scheduled service", title: "Approved while you were away",
+      prompt: "Verbal approval arrived at lunch. The evening desk needs to release the work.",
+      answers: [
+        {"label":"Record the approver, scope, price and evidence and confirm the next desk received it.","feedback":"The authorization now actually travels with the work.","points":10,"effects":{"chaos":-10,"profit":10}},
+        {"label":"Record approval and ask the next desk to confirm details before release.","feedback":"Reasonable hold. Capture details while the approver is reachable.","points":6,"effects":{"chaos":-3,"profit":3}},
+        {"label":"Forward the voicemail without identifying the work order.","feedback":"Audio is evidence, not a cross-reference.","points":2,"effects":{"chaos":7,"profit":-4}},
+        {"label":"Release the tech and leave the evening desk to fill in the paperwork.","feedback":"Scope and price belong on the record before release.","points":-4,"effects":{"profit":-11,"chaos":8}}
+      ]
+    },
+    {
+      id: "escort", tier: "normal", category: "Safety",
+      priority: "Scheduled service", title: "Mechanical room escort",
+      prompt: "A hospital requires an escort for restricted access. The assigned escort is delayed.",
+      answers: [
+        {"label":"Stage in the approved area, call the alternate escort, and name an update owner.","feedback":"You protected access without marooning the tech in a hallway.","points":10,"effects":{"safety":11,"tech":5}},
+        {"label":"Wait for the scheduled escort and update the hospital.","feedback":"Access stays controlled. Check whether the alternate can shorten the delay.","points":6,"effects":{"safety":7,"tech":-3}},
+        {"label":"Use a badge borrowed from reception so the tech can begin.","feedback":"A badge is not permission to bypass the escort procedure.","points":-4,"effects":{"safety":-28},"critical":true},
+        {"label":"Reschedule before checking the alternate escort path.","feedback":"Use approved escalation before taking a second trip.","points":-4,"effects":{"tech":-10,"customer":-6}}
+      ]
+    },
+    {
+      id: "lockout", tier: "urgent", category: "Safety",
+      priority: "Immediate safety escalation", title: "Interrupted lockout",
+      prompt: "A second technician arrives to continue a repair. The first left the site with a lock still on the equipment.",
+      answers: [
+        {"label":"Stop work and follow the employer’s formal lockout escalation procedure.","feedback":"A schedule gap doesn’t override energy control.","points":10,"effects":{"safety":18,"chaos":-8}},
+        {"label":"Hold work and reroute the second tech, leaving escalation until later.","feedback":"The hold is safe. Assign escalation ownership before the ticket goes cold.","points":6,"effects":{"safety":8,"tech":-4}},
+        {"label":"Ask the building engineer to remove the lock.","feedback":"Use the formal energy-control procedure. The building contact cannot waive it.","points":-4,"effects":{"safety":-40},"critical":true},
+        {"label":"Ask the technician to work nearby without verifying boundaries.","feedback":"Unverified boundaries call for a hold and escalation.","points":-4,"effects":{"safety":-28},"critical":true}
+      ]
+    },
+    {
+      id: "alarm", tier: "high", category: "Prioritization",
+      priority: "Priority call", title: "Alarm versus occupied space",
+      prompt: "A BAS alarm flags a vacant suite as an occupied conference center reports rising temperatures.",
+      answers: [
+        {"label":"Check which systems the alarm affects and prioritize by exposure and operations.","feedback":"You checked the signal without forgetting the people already feeling it.","points":10,"effects":{"chaos":-12,"customer":10}},
+        {"label":"Provisionally prioritize the event while gathering alarm details.","feedback":"Good priority. Check shared equipment and set both update times.","points":6,"effects":{"chaos":-4,"customer":4}},
+        {"label":"Prioritize the vacant suite because the BAS reported first.","feedback":"The reporting channel does not establish severity.","points":2,"effects":{"customer":-9,"chaos":7}},
+        {"label":"Ask one tech to visit both before checking either impact.","feedback":"That may stretch both response times unnecessarily.","points":-4,"effects":{"tech":-10,"chaos":8}}
+      ]
+    },
+    {
+      id: "pickup", tier: "normal", category: "Routing",
+      priority: "Scheduled service", title: "Supplier cutoff",
+      prompt: "A supplier closes at four. The nearest tech is mid-repair and another will pass the supplier in 20 minutes.",
+      answers: [
+        {"label":"Confirm the part is reserved and arrange pickup by the passing tech with a documented handoff.","feedback":"The part moves without pulling anyone off a live repair.","points":10,"effects":{"tech":13,"profit":6},"badge":"gps"},
+        {"label":"Ask for after-hours pickup while keeping both techs on calls.","feedback":"Potentially useful. Verify access and set a backup before cutoff.","points":6,"effects":{"tech":4,"chaos":1}},
+        {"label":"Pull the closest tech off the active repair to make the pickup.","feedback":"Proximity ignores the cost of interrupting the active job.","points":2,"effects":{"tech":-9,"customer":-7}},
+        {"label":"Tell the passing tech to take whatever similar part is on the shelf.","feedback":"Confirm the reservation and part number before buying another trip.","points":-4,"effects":{"profit":-11,"tech":-5}}
+      ]
+    },
+    {
+      id: "scope", tier: "normal", category: "Profitability",
+      priority: "Scheduled service", title: "Two quotes, one approval",
+      prompt: "Two quotes exist for one site. The customer replied “approved” without identifying which.",
+      answers: [
+        {"label":"Confirm the quote number and approved scope and attach the reply to the order.","feedback":"A one-word reply now has a job it actually belongs to.","points":10,"effects":{"profit":15,"chaos":-6}},
+        {"label":"Tentatively reserve time for the smaller scope while requesting confirmation.","feedback":"A reversible hold helps. Keep spend and work on hold until confirmed.","points":6,"effects":{"profit":4,"tech":-2}},
+        {"label":"Release the most recent quote because it was sent last.","feedback":"Last sent does not necessarily mean approved.","points":2,"effects":{"profit":-13}},
+        {"label":"Order shared materials while waiting for the answer.","feedback":"Shared material still costs money if neither job is authorized.","points":-4,"effects":{"profit":-8}}
+      ]
+    },
+    {
+      id: "noise", tier: "normal", category: "Customer communication",
+      priority: "Scheduled service", title: "Noise after a repair",
+      prompt: "A restaurant reports new rooftop vibration after service. Cooling works and a private event starts soon.",
+      answers: [
+        {"label":"Capture onset and severity, triage immediate concerns, and set an inspection and update window.","feedback":"The manager gets a plan and the technician gets useful symptoms.","points":10,"effects":{"customer":13,"chaos":-6}},
+        {"label":"Offer a slot without pinning down the next update.","feedback":"A slot helps. Gather symptoms and give the manager a checkpoint.","points":6,"effects":{"customer":5}},
+        {"label":"Ask the restaurant to call again only if cooling fails.","feedback":"A new symptom after service deserves triage.","points":2,"effects":{"customer":-12,"chaos":7}},
+        {"label":"Tell the manager it is probably just a loose panel and can wait.","feedback":"An unverified diagnosis can create false reassurance.","points":-4,"effects":{"customer":-8}}
+      ]
+    },
+    {
+      id: "overnight", tier: "high", category: "Handoffs",
+      priority: "Priority call", title: "Overnight temperature watch",
+      prompt: "A tenant has temporary cooling. The duty phone changes hands at midnight.",
+      answers: [
+        {"label":"Document check-in times, escalation triggers, fallback and the overnight owner.","feedback":"The night desk knows when to act and whom to call.","points":10,"effects":{"chaos":-14,"customer":9}},
+        {"label":"Send a fallback summary without confirming receipt.","feedback":"Good notes. Confirm who owns the next check-in.","points":6,"effects":{"chaos":-4,"customer":4}},
+        {"label":"Set a calendar reminder on your own account after your shift ends.","feedback":"A reminder does not hand off responsibility.","points":2,"effects":{"chaos":10,"customer":-8}},
+        {"label":"Close the ticket once temporary cooling is reported.","feedback":"Temporary stabilization still needs follow-up ownership.","points":-4,"effects":{"chaos":16,"customer":-11}}
+      ]
+    },
+    {
+      id: "humidity", tier: "high", category: "Prioritization",
+      priority: "Priority call", title: "Humidity after the storm",
+      prompt: "A Florida hotel reports rising humidity in two wings. One is full and the other is closed.",
+      answers: [
+        {"label":"Confirm occupied room impact and mitigation, then set priorities and checkpoints for both wings.","feedback":"You dispatched by exposure and gave both wings a plan.","points":10,"effects":{"chaos":-11,"customer":10},"badge":"florida"},
+        {"label":"Send the tech to the occupied wing and ask the site to monitor the other.","feedback":"Plausible priority. Confirm mitigation and agree when to reassess.","points":6,"effects":{"chaos":-4,"customer":4}},
+        {"label":"Start with the closed wing because access is easier.","feedback":"Easy access helps when it lines up with the actual impact.","points":2,"effects":{"customer":-10,"chaos":8}},
+        {"label":"Promise both wings will recover before check-in.","feedback":"Diagnosis comes before a restoration promise.","points":-4,"effects":{"customer":-13,"chaos":7}}
+      ]
+    }
+  ];
+  scope.DispatchMayhemLevels ??= {};
+  scope.DispatchMayhemLevels.rookie = { name: "Dispatch Rookie", sampleSize: 10, randomizeAnswers: true, scenarios };
+})(globalThis);
+
+</script>
+<script>
+(function (scope) {
+  "use strict";
+  const meters = {
+    chaos: "Chaos", customer: "Customer satisfaction", tech: "Technician efficiency",
+    profit: "Profitability", safety: "Safety & compliance"
+  };
+  const initial = { chaos: 35, customer: 60, tech: 60, profit: 60, safety: 70 };
+  const clamp = value => Math.max(0, Math.min(100, value));
+  const training = {
+    Safety: "Emergency escalation, access control, and stop-work handoffs",
+    Prioritization: "Triage by exposure, operational impact, and available contingencies",
+    Routing: "Skill matching, real travel windows, and site access",
+    Profitability: "Scope, spending authorization, and overtime approvals",
+    "Customer communication": "Proactive updates, agreed checkpoints, and realistic ETAs",
+    Handoffs: "Named ownership, open-ticket status, and deadlines"
+  };
+
+  function shuffle(items, random) {
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  function createRun(level, random = Math.random) {
+    const order = level.sampleSize === undefined
+      ? level.scenarios
+      : shuffle(level.scenarios, random).slice(0, level.sampleSize);
+    const scenarios = new Map(level.scenarios.map(scene => [scene.id, {
+      ...scene, answers: level.randomizeAnswers ? shuffle(scene.answers, random) : scene.answers
+    }]));
+    const nextById = new Map(order.map((scene, i) => [scene.id, order[i + 1]?.id ?? null]));
+    const limit = level.maxTurns ?? order.length;
+    let next = level.start ?? order[0]?.id ?? null;
+    let minutes = 8 * 60;
+    const history = [];
+    const values = { ...initial };
+
+    return {
+      get current() { return next === null ? null : scenarios.get(next); },
+      get state() {
+        return { turns: history.length, limit, minutes, values: { ...values },
+          score: history.reduce((total, event) => total + event.points, 0),
+          criticalCount: history.filter(event => event.critical).length };
+      },
+      choose(index) {
+        const scene = this.current;
+        const answer = scene?.answers[index];
+        if (!answer) throw new RangeError("No such answer on this turn.");
+        const destination = answer.next === undefined ? nextById.get(scene.id) ?? null : answer.next;
+        if (destination !== null && !scenarios.has(destination)) throw new Error("Unknown scenario: " + destination);
+        const before = { ...values };
+        for (const key of Object.keys(meters)) values[key] = clamp(values[key] + (answer.effects[key] ?? 0));
+        minutes += answer.minutes ?? (scene.tier === "urgent" ? 20 : scene.tier === "high" ? 30 : 45);
+        history.push({
+          id: scene.id, title: scene.title, category: scene.category, priority: scene.tier, minute: minutes,
+          label: answer.label, feedback: answer.feedback, points: answer.points,
+          possible: Math.max(...scene.answers.map(choice => choice.points)),
+          critical: Boolean(answer.critical), badge: answer.badge,
+          before, after: { ...values }
+        });
+        next = history.length >= limit ? null : destination;
+        return history.at(-1);
+      },
+      report() { return summarize(history, this.state); }
+    };
+  }
+
+  function summarize(history, state) {
+    const mistakes = history.filter(event => event.critical);
+    const categories = Object.keys(training).map(name => {
+      const attempts = history.filter(event => event.category === name);
+      return {
+        name, attempts: attempts.length, strong: attempts.filter(event => event.points === event.possible && !event.critical).length,
+        practice: attempts.filter(event => event.points < 6 || event.critical).length,
+        topic: training[name]
+      };
+    });
+    const strong = name => categories.find(category => category.name === name).strong;
+    const tagged = badge => history.some(event => event.badge === badge && !event.critical && event.points === event.possible);
+    const best = history.filter(event => event.points === event.possible && !event.critical).length;
+    const elapsed = history.length;
+    let rank = "Rookie in Training";
+    if (elapsed && best / elapsed >= 0.8 && mistakes.length === 0) rank = "Dispatch Ace";
+    else if (elapsed && best / elapsed >= 0.6 && mistakes.length === 0) rank = "Shift Lead";
+    else if (elapsed && best / elapsed >= 0.4) rank = "Steady Dispatcher";
+    const achievements = [
+      [elapsed > 0, "First Shift Survived"],
+      [strong("Safety") > 0 && mistakes.length === 0, "Safety First"],
+      [tagged("gps"), "GPS Is Your Friend"],
+      [strong("Profitability") > 0, "Profit Protector"],
+      [strong("Customer communication") > 0, "Customer Whisperer"],
+      [tagged("florida"), "Florida Survivor"],
+      [strong("Prioritization") > 0 && strong("Handoffs") > 0 && state.values.chaos <= 25 && mistakes.length === 0, "Master of Controlled Chaos"],
+      [history.filter(event => event.points < 6).length >= 5, "Goat Farming Application Pending"]
+    ].filter(([earned]) => earned).map(([, name]) => name);
+    const recommendations = categories.filter(category => category.practice || (category.attempts && !category.strong));
+    if (!recommendations.length) recommendations.push(...categories.filter(category => !category.attempts).slice(0, 2));
+    return {
+      rank, categories, mistakes: mistakes.map(event => ({ ...event })), achievements, recommendations,
+      commentary: mistakes.length ? "The incident log has a longer memory than the score board. Review the safety calls first." :
+        state.values.chaos >= 65 ? "The board needed its own dispatcher. Start with the calls that added the most confusion." :
+        best >= elapsed * 0.8 ? "The shift ran so smoothly someone may accuse you of having a second dispatcher." :
+        "You kept the board moving. A few of those calls deserve a second listen."
+    };
+  }
+
+  scope.DispatchMayhemEngine = { createRun, meters };
+})(globalThis);
+
+</script>
+<script>
+(function () {
+  "use strict";
+  const { createRun, meters } = globalThis.DispatchMayhemEngine;
+  const level = globalThis.DispatchMayhemLevels.rookie;
+  const difficulties = [
+    level.name, "Chaos Coordinator", "Controlled Chaos", "Dispatch Boss", "Survive the Shift"
+  ];
+  for (const root of document.querySelectorAll("[data-dispatch-mayhem]")) mount(root);
+
+  function mount(root) {
+    let run;
+    let audio;
+    let sound = false;
+    let generation = 0;
+    function add(parent, tag, content, className) {
+      const element = document.createElement(tag);
+      if (content !== undefined) element.textContent = content;
+      if (className) element.className = className;
+      parent.append(element);
+      return element;
+    }
+    function button(parent, label, action) {
+      const control = add(parent, "button", label);
+      control.type = "button";
+      control.addEventListener("click", action);
+      return control;
+    }
+    function focus(element) {
+      element.tabIndex = -1;
+      element.focus();
+    }
+    function notify(priority) {
+      if (!sound || audio?.state !== "running") return;
+      const oscillator = audio.createOscillator();
+      const volume = audio.createGain();
+      const time = audio.currentTime;
+      oscillator.frequency.value = priority === "urgent" ? 680 : 440;
+      volume.gain.setValueAtTime(0.045, time);
+      volume.gain.exponentialRampToValueAtTime(0.001, time + 0.16);
+      oscillator.connect(volume);
+      volume.connect(audio.destination);
+      oscillator.start(time);
+      oscillator.stop(time + 0.17);
+    }
+    function header() {
+      root.replaceChildren();
+      const bar = add(root, "div", undefined, "dm-header");
+      add(bar, "p", "DISPATCH OPERATIONS", "dm-eyebrow");
+      add(bar, "h2", "Dispatch Mayhem");
+      add(bar, "p", "Think you can handle the chaos? Prove it.");
+      const toggle = button(bar, "Notification sounds", async () => {
+        sound = !sound;
+        toggle.setAttribute("aria-pressed", String(sound));
+        if (!sound) return;
+        try {
+          audio ??= new (window.AudioContext || window.webkitAudioContext)();
+          await audio.resume();
+          notify();
+        } catch {
+          sound = false;
+          toggle.setAttribute("aria-pressed", "false");
+          toggle.textContent = "Notification sounds unavailable";
+          toggle.disabled = true;
+        }
+      });
+      toggle.className = "dm-toggle";
+      toggle.setAttribute("aria-pressed", String(sound));
+    }
+    function lobby(moveFocus) {
+      generation++;
+      header();
+      const section = add(root, "section", undefined, "dm-panel");
+      const heading = add(section, "h3", "Choose a difficulty");
+      const cards = add(section, "div", undefined, "dm-difficulties");
+      for (const [index, name] of difficulties.entries()) {
+        const card = add(cards, "div", undefined, "dm-difficulty");
+        add(card, "h4", name);
+        if (index === 0) {
+          add(card, "p", "10 calls drawn from 30 commercial HVAC scenarios.");
+          button(card, "Start Rookie shift", start);
+        } else {
+          add(card, "p", "Coming soon", "dm-muted");
+        }
+      }
+      if (moveFocus) focus(heading);
+    }
+    function render(answer, scene, moveFocus) {
+      const currentGeneration = ++generation;
+      header();
+      const layout = add(root, "div", undefined, "dm-layout");
+      const panel = add(layout, "section", undefined, "dm-panel dm-case");
+      const stats = add(layout, "aside", undefined, "dm-panel dm-stats");
+      const { score, turns, limit, minutes, values, criticalCount } = run.state;
+      const clock = String(Math.floor(minutes / 60) % 24).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+      add(stats, "h3", "Shift telemetry");
+      add(stats, "p", "Simulated time · " + clock, "dm-clock");
+      add(stats, "p", "Dispatch score · " + score + " pts", "dm-score" + (answer ? " dm-pulse" : ""));
+      add(stats, "p", turns + " / " + limit + " calls resolved");
+      add(stats, "p", "Critical safety incidents · " + criticalCount, criticalCount ? "dm-urgent" : "dm-muted");
+      for (const [key, name] of Object.entries(meters)) {
+        const label = add(stats, "label", name + " · " + values[key] + "%");
+        const meter = add(label, "meter");
+        meter.min = 0;
+        meter.max = 100;
+        meter.value = values[key];
+        const healthy = key === "chaos" ? 100 - values[key] : values[key];
+        meter.className = healthy >= 65 ? "dm-good" : healthy >= 40 ? "dm-watch" : "dm-risk";
+        if (answer && answer.before[key] !== values[key]) {
+          label.className = "dm-pulse";
+          const track = add(label, "span", undefined, "dm-meter-track");
+          track.setAttribute("aria-hidden", "true");
+          const fill = add(track, "span", undefined, "dm-meter-fill " + meter.className);
+          fill.style.width = answer.before[key] + "%";
+          meter.className += " dm-meter-animated";
+          if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (generation === currentGeneration) fill.style.width = values[key] + "%";
+          }));
+          else fill.style.width = values[key] + "%";
+        }
+      }
+      add(panel, "p", level.name, "dm-eyebrow");
+      if (!scene) {
+        const report = run.report();
+        const heading = add(panel, "h3", "Final shift report");
+        add(panel, "p", report.rank, "dm-rank");
+        add(panel, "p", "Total score · " + score + " pts");
+        add(panel, "p", report.commentary);
+        list(panel, "Decision breakdown", report.categories.map(category => category.attempts
+          ? category.name + " · " + category.strong + " strong / " + category.attempts + " assessed · " + category.practice + " to revisit"
+          : category.name + " · Not encountered this shift"));
+        list(panel, "Achievements earned", report.achievements);
+        list(panel, "Critical mistakes", report.mistakes.map(event => event.title + " · " + event.label + " " + event.feedback));
+        list(panel, "Recommended training", report.recommendations.map(category => category.topic));
+        const actions = add(panel, "div", undefined, "dm-actions");
+        button(actions, "Replay shift", start);
+        button(actions, "Return to lobby", () => lobby(true));
+        if (moveFocus) focus(heading);
+        return;
+      }
+      add(panel, "p", (answer ? "Call reviewed" : "Incoming call " + (turns + 1)) + " · " + scene.category, "dm-muted");
+      add(panel, "p", scene.tier.toUpperCase() + " · " + scene.priority, "dm-priority dm-" + scene.tier);
+      const heading = add(panel, "h3", scene.title);
+      add(panel, "p", scene.prompt);
+      if (answer) {
+        const feedback = add(panel, "div", undefined, "dm-feedback");
+        const result = add(feedback, "h4", "Decision logged · " + answer.points + " pts");
+        if (answer.critical) add(feedback, "p", "Critical safety incident recorded", "dm-urgent");
+        add(feedback, "p", "You chose: " + answer.label);
+        add(feedback, "p", answer.feedback);
+        const changes = Object.keys(meters).filter(key => answer.before[key] !== answer.after[key]).map(key => {
+          const change = answer.after[key] - answer.before[key];
+          return meters[key] + " " + (change > 0 ? "+" : "") + change;
+        });
+        if (changes.length) add(feedback, "p", changes.join(" · "), "dm-muted");
+        button(panel, run.current ? "Next call" : "View results", () => {
+          if (run.current) notify(run.current.tier);
+          render(null, run.current, true);
+        });
+        focus(result);
+      } else {
+        const choices = add(panel, "div", undefined, "dm-choices");
+        for (const [index, choice] of scene.answers.entries()) {
+          button(choices, choice.label, () => render(run.choose(index), scene, true));
+        }
+        if (moveFocus) focus(heading);
+      }
+    }
+    function list(panel, title, items) {
+      add(panel, "h4", title);
+      if (!items.length) {
+        add(panel, "p", title === "Recommended training" ? "No weak categories identified this shift." : "None recorded.", "dm-muted");
+        return;
+      }
+      const group = add(panel, "ul");
+      for (const item of items) add(group, "li", item);
+    }
+    function start() {
+      run = createRun(level);
+      notify(run.current.tier);
+      render(null, run.current, true);
+    }
+    lobby(false);
+  }
+})();
+
+</script></html>
