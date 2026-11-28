@@ -148,8 +148,172 @@
 .dispatch-mayhem .dm-timeline { display: flex; flex-wrap: wrap; gap: .35rem; margin-block: .4rem; }
 .dispatch-mayhem .dm-timeline button { border-inline-start-width: .25rem; font-size: .85em; }
 .dispatch-mayhem .dm-map small { display: block; color: #a4f3e5; }
+.dm-preview-page { margin: 0; background: #0a101a; }
+.dispatch-mayhem.dm-dispatch-workspace {
+  --board-bg: #101925;
+  --board-line: #2d3d50;
+  --board-dim: #a5b6c9;
+  max-width: none;
+  margin: 0;
+  padding: 12px;
+  border-radius: 0;
+  background: #0d1520;
+  font-size: 13px;
+}
+.dm-dispatch-workspace .dm-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0 0 12px;
+}
+.dm-dispatch-workspace .dm-header h2 { font-size: 22px; margin: 0; }
+.dm-dispatch-workspace .dm-header p { margin: 0; }
+.dm-dispatch-workspace .dm-header p:not(.dm-eyebrow) { display: none; }
+.dm-dispatch-workspace .dm-toggle { margin-inline-start: auto; }
+.dm-dispatch-workspace > h3 { font-size: 19px; margin: 10px 0; }
+.dm-dispatch-workspace .dm-board-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 1px;
+  background: var(--board-line);
+  padding: 1px;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.dm-dispatch-workspace .dm-board-metrics span { background: #172332; padding: 6px 8px; }
+.dm-dispatch-workspace .dm-board-metrics span:first-child { color: #a2f4e3; font: 700 15px/1.4 ui-monospace, monospace; }
+.dm-dispatch-workspace .dm-board-toolbar { gap: 6px; align-items: center; margin: 8px 0; }
+.dm-dispatch-workspace .dm-board-toolbar label { margin: 0 8px 0 0; }
+.dm-dispatch-workspace :is(.dm-board-toolbar button, .dm-toggle) { min-height: 34px; padding: 4px 9px; }
+.dm-dispatch-layout {
+  display: grid;
+  grid-template-columns: clamp(144px, 14vw, 216px) minmax(0, 1fr) clamp(160px, 16vw, 238px);
+  gap: 8px;
+  align-items: start;
+}
+.dm-dispatch-workspace :is(.dm-board-side, .dm-schedule) {
+  min-width: 0;
+  border: 1px solid var(--board-line);
+  border-radius: 6px;
+  background: var(--board-bg);
+}
+.dm-dispatch-workspace .dm-board-side { padding: 9px; max-height: 700px; overflow: auto; }
+.dm-dispatch-workspace h4 { font-size: 14px; margin-bottom: 4px; }
+.dm-dispatch-workspace .dm-board-caption { color: var(--board-dim); font-size: 11px; margin: 0 0 4px; }
+.dm-dispatch-workspace :is(.dm-queue-item, .dm-board-booking) {
+  --order-accent: #6bd9c4;
+  --order-fill: #143b3a;
+  border-color: var(--order-accent);
+  background: var(--order-fill);
+}
+.dm-dispatch-workspace .dm-priority-p4 { --order-accent: #f5919b; --order-fill: #472731; }
+.dm-dispatch-workspace .dm-priority-p8 { --order-accent: #ffcb7a; --order-fill: #443722; }
+.dm-dispatch-workspace .dm-priority-p24 { --order-accent: #92bafb; --order-fill: #233653; }
+.dm-dispatch-workspace .dm-queue-item {
+  display: grid;
+  padding: 7px;
+  border-width: 1px 1px 1px 3px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+.dm-dispatch-workspace .dm-queue-item[aria-pressed=true], .dm-dispatch-workspace .dm-board-booking[aria-pressed=true] {
+  background: var(--order-fill);
+  outline: 2px solid #e2f3ff;
+  outline-offset: -2px;
+}
+.dm-dispatch-workspace .dm-queue-item small { color: var(--order-accent); font-size: 10px; }
+.dm-dispatch-workspace .dm-queue-item strong { font-size: 12px; }
+.dm-dispatch-workspace .dm-schedule-top { padding: 9px 11px 4px; }
+.dm-dispatch-workspace .dm-board-status { margin: 4px 0; color: #baf0e8; font-weight: 650; min-height: 1.5em; }
+.dm-dispatch-workspace .dm-schedule-scroll { overflow: auto; }
+.dm-dispatch-workspace .dm-schedule-grid { min-width: 730px; }
+.dm-dispatch-workspace .dm-schedule-row { display: grid; grid-template-columns: 142px minmax(0, 1fr); border-top: 1px solid var(--board-line); }
+.dm-dispatch-workspace .dm-lane-label {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  display: grid;
+  align-content: center;
+  min-height: 70px;
+  padding: 5px 7px;
+  background: #182536;
+  border-inline-end: 1px solid var(--board-line);
+}
+.dm-dispatch-workspace .dm-lane-label small { font-size: 10px; color: var(--board-dim); }
+.dm-dispatch-workspace .dm-lane-label .dm-urgent { color: #ffa6b0; }
+.dm-dispatch-workspace .dm-lane-label button { min-height: 25px; margin-top: 2px; padding: 1px 4px; font-size: 10px; }
+.dm-dispatch-workspace .dm-schedule-ruler .dm-lane-label { min-height: 30px; font-size: 10px; letter-spacing: .1em; }
+.dm-dispatch-workspace :is(.dm-lane-time, .dm-lane) { display: grid; grid-template-columns: repeat(var(--hours), minmax(0, 1fr)); }
+.dm-dispatch-workspace .dm-lane-time time { padding: 5px; border-inline-start: 1px solid var(--board-line); font: 600 11px/1.7 ui-monospace, monospace; }
+.dm-dispatch-workspace .dm-lane { position: relative; background: #131f2e; }
+.dm-dispatch-workspace .dm-board-cell {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-inline-end: 1px solid var(--board-line);
+  border-radius: 0;
+  background: transparent;
+  color: #a8bed3;
+  text-align: center;
+}
+.dm-dispatch-workspace .dm-board-cell:disabled { color: transparent; }
+.dm-dispatch-workspace .dm-board-cell:not(:disabled):is(:hover, :focus-visible), .dm-dispatch-workspace .dm-drop-target { background: #244858; }
+.dm-dispatch-workspace :is(.dm-board-booking, .dm-board-drive, .dm-board-blocked, .dm-board-off, .dm-board-now) { position: absolute; }
+.dm-dispatch-workspace :is(.dm-board-drive, .dm-board-blocked, .dm-board-off, .dm-board-now) { pointer-events: none; }
+.dm-dispatch-workspace :is(.dm-board-blocked, .dm-board-off) { inset-block: 0; background: repeating-linear-gradient(135deg,#ffffff0d 0 4px,transparent 4px 9px); }
+.dm-dispatch-workspace .dm-board-blocked { background-color: #6e293946; }
+.dm-dispatch-workspace .dm-board-drive {
+  top: 19px;
+  height: 30px;
+  overflow: hidden;
+  background: repeating-linear-gradient(135deg,#334254 0 4px,#45566a 4px 7px);
+  text-align: center;
+  color: white;
+  font: 600 10px/30px ui-monospace, monospace;
+  white-space: nowrap;
+}
+.dm-dispatch-workspace .dm-board-booking {
+  top: 13px;
+  min-height: 44px;
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  line-height: 1.15;
+  overflow: hidden;
+}
+.dm-dispatch-workspace .dm-board-booking :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+.dm-dispatch-workspace .dm-board-booking small { color: var(--order-accent); }
+.dm-dispatch-workspace .dm-booking-risk { border: 2px dashed #ffadb5; }
+.dm-dispatch-workspace .dm-booking-complete { opacity: .72; }
+.dm-dispatch-workspace .dm-board-now { inset-block: 0; border-inline-start: 2px solid #75f3e1; z-index: 3; }
+.dm-dispatch-workspace [draggable=true] { cursor: grab; }
+.dm-dispatch-workspace .dm-board-alert { display: block; width: 100%; min-height: 32px; padding: 4px 6px; margin-bottom: 4px; background: #3c2833; border-color: #915e70; font-size: 11px; }
+.dm-dispatch-workspace .dm-board-feed { padding: 0; list-style: none; }
+.dm-dispatch-workspace .dm-board-feed li { display: grid; grid-template-columns: 36px 1fr; gap: 5px; border-bottom: 1px solid var(--board-line); padding-block: 5px; font-size: 11px; }
+.dm-dispatch-workspace .dm-board-feed time { color: #a5eddc; font-family: ui-monospace, monospace; }
+.dm-dispatch-workspace .dm-board-inspector p { margin: 0 0 7px; }
+.dm-dispatch-workspace .dm-board-inspector button { min-height: 34px; margin: 0 2px 3px 0; padding: 3px 6px; }
+.dm-dispatch-workspace .dm-board-map { padding: 7px 12px; margin-top: 8px; }
+@media (max-width: 860px) {
+  .dm-dispatch-layout { grid-template-columns: minmax(0, 1fr); }
+  .dm-dispatch-workspace .dm-dispatch-queue { max-height: 220px; }
+  .dm-dispatch-workspace .dm-dispatch-alerts { max-height: none; }
+}
+.dm-dispatch-workspace .dm-board-status.dm-urgent { color: #ffadb5; }
+.dm-dispatch-workspace .dm-board-inspector details { margin: 8px 0; }
+.dm-dispatch-workspace .dm-board-inspector summary { cursor: pointer; }
+.dm-dispatch-workspace .dm-board-inspector select,
+.dm-dispatch-workspace .dm-board-inspector input { display: block; width: 100%; }
+@media (min-width: 1180px) {
+  .dm-dispatch-workspace .dm-board-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
 
 </style>
+<body class="dm-preview-page">
 <main class="dispatch-mayhem" data-dispatch-mayhem>Loading Dispatch Mayhem…</main>
 <noscript>Enable JavaScript to play Dispatch Mayhem.</noscript>
 <script>
@@ -684,13 +848,17 @@
     state.feed.push({ at: state.now, text });
   }
 
+  function travelBetween(fromId, toId) {
+    if (fromId === toId) return 0;
+    const from = sites[fromId];
+    const to = sites[toId];
+    return 5 + 4 * (Math.abs(from[1] - to[1]) + Math.abs(from[2] - to[2]));
+  }
+
   function quote(state, job, tech) {
     const previous = state.jobs.filter(order => order.slot?.tech === tech.id && order.id !== job.id)
       .sort((a, b) => b.slot.end - a.slot.end)[0];
-    const from = sites[previous?.site ?? tech.site];
-    const to = sites[job.site];
-    const travel = previous?.site === job.site || (!previous && tech.site === job.site)
-      ? 0 : 5 + 4 * (Math.abs(from[1] - to[1]) + Math.abs(from[2] - to[2]));
+    const travel = travelBetween(previous?.site ?? tech.site, job.site);
     const depart = Math.max(state.now, tech.start, tech.unavailable, previous?.slot.end ?? 0, job.releaseAt ?? 0);
     const start = depart + travel;
     const end = start + Math.ceil(job.duration * (tech.tier === job.tier ? 1 : 0.9));
@@ -698,10 +866,8 @@
       qualified: tech.tier >= job.tier && tech.skills.includes(job.skill) };
   }
 
-  function assign(state, job, tech) {
-    if (state.done || job.status !== "Queued") return "Only queued orders can be assigned.";
-    const slot = quote(state, job, tech);
-    if (!slot.qualified) return "Blocked: technician lacks the required qualification.";
+  function releaseBlock(state, job, tech) {
+    if (tech.tier < job.tier || !tech.skills.includes(job.skill)) return "Blocked: technician lacks the required qualification.";
     if (job.hold) {
       if (job.holdUntil) {
         state.incidents++;
@@ -715,6 +881,14 @@
       log(state, `#${job.id} blocked. Dispatch attempted without verified release prerequisites.`);
       return "Release blocked and a critical incident recorded. Verify all prerequisites.";
     }
+    return null;
+  }
+
+  function assign(state, job, tech) {
+    if (state.done || job.status !== "Queued") return "Only queued orders can be assigned.";
+    const slot = quote(state, job, tech);
+    const blocked = releaseBlock(state, job, tech);
+    if (blocked) return blocked;
     if (job.vendorEnd && slot.end > job.vendorEnd) {
       return "Blocked: work would finish after the vendor window closes. Compare another qualified route or escalate.";
     }
@@ -728,6 +902,64 @@
       faster && "another qualified technician could arrive at least 20 minutes sooner"].filter(Boolean);
     log(state, `#${job.id} booked with ${tech.name} at ${minute(slot.start)} · ${slot.travel} min travel${notes.length ? " · " + notes.join(", ") : ""}.`);
     return notes.join(" · ") || "Assignment booked.";
+  }
+
+  function place(state, job, tech, start) {
+    const moving = job.status === "Scheduled" && job.slot.depart >= state.now;
+    if (state.done || state.now >= 480 || (!moving && job.status !== "Queued")) {
+      return "Blocked: this order has already departed or the shift is closed.";
+    }
+    if (!Number.isInteger(start) || start < state.now || start >= 480) {
+      return "Conflict: choose a service start within the remaining shift.";
+    }
+    if (moving && job.slot.tech === tech.id && job.slot.start === start) return "Booking unchanged.";
+    const blocked = releaseBlock(state, job, tech);
+    if (blocked) return blocked;
+    const plans = new Map();
+    const affected = new Set([tech.id, ...(moving ? [job.slot.tech] : [])]);
+    for (const id of affected) {
+      const worker = state.techs.find(person => person.id === id);
+      const entries = state.jobs.filter(order => order !== job && order.slot?.tech === id)
+        .map(order => ({ order, start: order.slot.start }));
+      if (id === tech.id) entries.push({ order: job, start });
+      entries.sort((a, b) => a.start - b.start);
+      let priorEnd = worker.start;
+      let priorSite = worker.site;
+      for (const entry of entries) {
+        const order = entry.order;
+        const locked = order !== job && (order.status !== "Scheduled" || order.slot.depart < state.now);
+        const travel = travelBetween(priorSite, order.site);
+        const depart = entry.start - travel;
+        const end = entry.start + (order === job ? Math.ceil(job.duration * (tech.tier === job.tier ? 1 : 0.9)) :
+          order.slot.end - order.slot.start);
+        if (locked) {
+          if (priorEnd > order.slot.depart || travel !== order.slot.travel) {
+            return `Conflict: cannot change the route for #${order.id} after departure.`;
+          }
+        } else {
+          if (depart < Math.max(priorEnd, worker.unavailable, state.now, order.releaseAt ?? 0)) {
+            return `Conflict: #${order.id} needs ${travel} min travel plus a clear route and available technician.`;
+          }
+          if (order.vendorEnd && end > order.vendorEnd) return `Conflict: #${order.id} exceeds the vendor window.`;
+          plans.set(order, { tech: id, depart, start: entry.start, end, travel,
+            overtime: Math.max(0, end - Math.max(worker.end, depart)), qualified: true });
+        }
+        priorEnd = end;
+        priorSite = order.site;
+      }
+    }
+    for (const [order, slot] of plans) order.slot = slot;
+    job.status = "Scheduled";
+    if (!moving) state.dispatched++;
+    if (moving && job.project === "crane") {
+      state.fees += 450;
+      log(state, `#${job.id} crane rebooking fee · $450 fictional cost.`);
+    }
+    const warnings = [job.slot.start > job.due ? "response deadline at risk" : "",
+      job.slot.overtime ? `${job.slot.overtime} min overtime` : ""].filter(Boolean);
+    const message = `#${job.id} ${moving ? "moved" : "booked"} with ${tech.name} at ${minute(start)} · ${job.slot.travel} min travel`;
+    log(state, message + (warnings.length ? " · " + warnings.join(" · ") : ""));
+    return warnings.length ? message + " · " + warnings.join(" · ") : message;
   }
 
   function unassign(state, job, external = false) {
@@ -857,7 +1089,7 @@
       travel: sum(active, job => job.slot.travel), overtime: sum(active, overtime), score };
   }
 
-  const api = { sites, projects, checksFor, minute, create, log, quote, assign, unassign, advance, report };
+  const api = { sites, projects, checksFor, minute, create, log, quote, assign, place, unassign, advance, report };
   scope.DispatchMayhemOperations = api;
   if (typeof module !== "undefined") module.exports = api;
 })(globalThis);
@@ -880,6 +1112,7 @@
     let sound = false;
     let generation = 0;
     let shift, selected, timer, speed = 5, coaching = true, feedback = "";
+    let dragging = false;
     const saveKey = "dispatch-mayhem-v3-shift";
     const careerKey = "dispatch-mayhem-v3-career";
     const badgeKey = "dispatch-mayhem-v3-badges";
@@ -952,6 +1185,7 @@
     }
     function lobby(moveFocus) {
       pause();
+      root.classList?.remove("dm-dispatch-workspace");
       generation++;
       header();
       const section = add(root, "section", undefined, "dm-panel");
@@ -1019,7 +1253,11 @@
       else save(saveKey, { shift, selected, coaching });
     }
     function board(moveFocus) {
-      const focusIndex = [...root.querySelectorAll("button, select, input")].indexOf(document.activeElement);
+      const active = document.activeElement;
+      const focusKey = root.contains(active) ? active.dataset.boardKey : undefined;
+      const scroll = root.querySelector(".dm-schedule-scroll")?.scrollLeft ?? 0;
+      const sideScroll = [...root.querySelectorAll(".dm-board-side")].map(node => node.scrollTop);
+      root.classList.toggle("dm-dispatch-workspace", !shift.done);
       save(saveKey, { shift, selected, coaching });
       header();
       const stats = ops.report(shift);
@@ -1084,24 +1322,22 @@
         button(root, "Replay shift", () => startBoard(shift.level));
         button(root, "Return to lobby", () => lobby(true));
       } else {
-        add(root, "p", "Select a work order, confirm access and compare technician arrival times. The clock starts paused. P4/P8/P24 are fictional response windows; actual service agreements vary.");
-        if (coaching) add(root, "p", feedback || "Training tip: compare arrival time, specialty, and overtime. The closest technician is not always the correct technician.");
-        else if (feedback.startsWith("Blocked") || feedback.includes("critical incident")) add(root, "p", feedback);
-        const controls = add(root, "div", undefined, "dm-actions");
+        const controls = add(root, "div", undefined, "dm-actions dm-board-toolbar");
         const clock = add(controls, "label", "Minutes per tick ");
         const rates = add(clock, "select");
         for (const value of [1, 5, 15]) add(rates, "option", String(value));
         rates.value = String(speed);
         rates.addEventListener("change", () => { speed = Number(rates.value); });
-        button(controls, timer ? "Pause clock" : "Run clock", () => {
+        const runClock = button(controls, timer ? "Pause clock" : "Run clock", () => {
           if (timer) pause();
           else if (shift.now < 480) timer = setInterval(() => {
             const editing = root.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
-            if (!editing) tick(speed);
+            if (!editing && !dragging) tick(speed);
           }, 3000);
           board();
         });
-        button(controls, "Advance 15 minutes", () => tick(15));
+        runClock.dataset.boardKey = "clock-run";
+        button(controls, "Advance 15 minutes", () => tick(15)).dataset.boardKey = "clock-step";
         button(controls, "Save and return to lobby", () => lobby(true));
         if (shift.now >= 480 || stats.remaining.length === 0) button(controls, "Finish shift", () => {
           pause();
@@ -1115,22 +1351,71 @@
           }
           board(true);
         });
-        const layout = add(root, "div", undefined, "dm-layout");
-        const queue = add(layout, "section", undefined, "dm-panel");
-        add(queue, "h4", "Work order queue");
-        for (const job of shift.jobs) {
-          const control = button(queue, "#" + job.id + " · " + job.priority + " · " + ops.sites[job.site][0] + " · " + job.status,
-            () => { selected = job.id; board(); });
-          control.className = "dm-queue-item";
+        const layout = add(root, "div", undefined, "dm-dispatch-layout");
+        const queue = add(layout, "section", undefined, "dm-board-side dm-dispatch-queue");
+        const queued = shift.jobs.filter(job => job.status === "Queued");
+        add(queue, "h4", "Unassigned work");
+        add(queue, "p", queued.length + " open orders", "dm-board-caption");
+        for (const job of queued) {
+          const control = button(queue, "", () => selectOrder(job));
+          control.className = "dm-queue-item dm-priority-" + job.priority.toLowerCase();
+          control.dataset.boardKey = "queue-" + job.id;
+          add(control, "small", "WO " + String(job.id).padStart(3, "0") + " · " + job.priority + (job.missed ? " · MISSED" : ""));
+          add(control, "strong", ops.sites[job.site][0]);
+          add(control, "span", job.issue);
+          add(control, "small", ops.minute(job.due) + " due · " + (job.hold ? "On hold" : job.access ? job.skill : "Access needed"));
           control.setAttribute("aria-pressed", String(selected === job.id));
-          if (job.priority === "P4") control.classList.add("dm-urgent");
+          draggable(control, job);
         }
-        const work = add(layout, "section", undefined, "dm-panel");
         const job = shift.jobs.find(order => order.id === selected) ?? shift.jobs[0];
+        schedule(layout, job);
+        const right = add(layout, "aside", undefined, "dm-board-side dm-dispatch-alerts");
+        add(right, "h4", "Operations feed");
+        const urgent = shift.jobs.filter(order => order.status !== "Completed" && (order.priority === "P4" || order.missed || order.hold));
+        if (!urgent.length) add(right, "p", "No active alerts.", "dm-board-caption");
+        for (const order of urgent.slice(0, 4)) {
+          const alert = button(right, "#" + order.id + " · " + (order.missed ? "Deadline missed" : order.hold ? "On hold" : "P4 emergency") +
+            " · " + ops.sites[order.site][0], () => selectOrder(order));
+          alert.className = "dm-board-alert";
+          alert.dataset.boardKey = "alert-" + order.id;
+        }
+        const feed = add(right, "ol", undefined, "dm-board-feed");
+        for (const event of shift.feed.slice(-5).reverse()) {
+          const entry = add(feed, "li");
+          add(entry, "time", ops.minute(event.at));
+          add(entry, "span", event.text);
+        }
+        const work = add(right, "section", undefined, "dm-board-inspector");
+        add(work, "h4", "Work order details");
         add(work, "h4", "#" + job.id + " · " + job.issue);
         add(work, "p", ops.sites[job.site][0] + " · " + (job.site < 3 ? "North" : job.site < 6 ? "Central" : "East") +
           " territory · " + job.skill + " tier " + job.tier + " · " + job.duration + " min estimated");
         add(work, "p", "Response due " + ops.minute(job.due) + " · Access " + (job.access ? "verified" : "verification required"));
+        if (job.slot) add(work, "p", shift.techs[job.slot.tech].name + " · " + ops.minute(job.slot.start) + "–" +
+          ops.minute(job.slot.end) + " · " + job.slot.travel + " min travel · " + job.status);
+        if (job.missed) add(work, "p", "Response deadline missed", "dm-urgent");
+        if (shift.now < 480 && (job.status === "Queued" || (job.status === "Scheduled" && job.slot.depart >= shift.now))) {
+          const editor = add(work, "details");
+          add(editor, "summary", "Book or move to an exact time");
+          const worker = add(add(editor, "label", "Technician"), "select");
+          for (const tech of shift.techs) if (ops.quote(shift, job, tech).qualified) {
+            const option = add(worker, "option", tech.name);
+            option.value = String(tech.id);
+          }
+          if (job.slot) worker.value = String(job.slot.tech);
+          const time = add(add(editor, "label", "Service start"), "input");
+          time.type = "time";
+          time.value = job.slot ? ops.minute(job.slot.start) : ops.minute(Math.min(479, shift.now + 60));
+          const exact = button(editor, "Apply booking time", () => {
+            if (!time.value || !worker.value) return;
+            const [hours, minutes] = time.value.split(":").map(Number);
+            feedback = ops.place(shift, job, shift.techs.find(tech => tech.id === Number(worker.value)),
+              hours * 60 + minutes - 480);
+            board();
+            root.querySelector(".dm-board-status")?.focus({ preventScroll: true });
+          });
+          exact.disabled = !worker.options.length;
+        }
         if (!job.access) button(work, "Confirm site access", () => {
           job.access = job.confirmed = true;
           ops.log(shift, "#" + job.id + " access confirmed with site contact.");
@@ -1186,34 +1471,8 @@
           ops.unassign(shift, job);
           board();
         });
-        add(work, "h4", "Technician roster and schedule");
-        for (const tech of shift.techs) {
-          const slot = ops.quote(shift, job, tech);
-          const row = add(work, "div", undefined, "dm-tech");
-          add(row, "strong", tech.name + " · Tier " + tech.tier + " · " + tech.skills.join(", "));
-          add(row, "p", "Starts at " + ops.sites[tech.site][0] + " · " + ops.minute(tech.start) + "–" + ops.minute(tech.end) +
-            (tech.unavailable > shift.now ? " · unavailable until " + ops.minute(tech.unavailable) : ""));
-          const bookings = shift.jobs.filter(order => order.slot?.tech === tech.id).sort((a, b) => a.slot.depart - b.slot.depart);
-          if (bookings.length) {
-            const timeline = add(row, "div", undefined, "dm-timeline");
-            timeline.setAttribute("aria-label", tech.name + " schedule");
-            for (const order of bookings) {
-              const booking = button(timeline, "#" + order.id + " " + ops.minute(order.slot.depart) + "–" + ops.minute(order.slot.end), () => {
-                selected = order.id;
-                board();
-              });
-              booking.style.borderInlineStartColor = order.priority === "P4" ? "#ff8292" : "#46b7ab";
-            }
-          } else add(row, "p", "No bookings");
-          const assign = button(row, slot.qualified ? "Assign · " + slot.travel + " min travel · ETA " + ops.minute(slot.start) +
-            (slot.overtime ? " · " + slot.overtime + " min OT" : "") : "Specialty mismatch", () => {
-            feedback = ops.assign(shift, job, tech);
-            board();
-          });
-          assign.disabled = !slot.qualified || job.status !== "Queued" || shift.now >= 480;
-        }
-        const map = add(root, "section", undefined, "dm-panel");
-        add(map, "h4", "Territory schematic");
+        const map = add(root, "details", undefined, "dm-panel dm-board-map");
+        add(map, "summary", "Territory schematic");
         const grid = add(map, "div", undefined, "dm-map");
         ops.sites.slice(0, shift.level >= 4 ? 8 : 6).forEach(([name, x, y], index) => {
           const point = button(grid, name, () => {
@@ -1221,6 +1480,7 @@
             feedback = match ? "Selected work at " + name : "No open work at " + name;
             if (match) selected = match.id;
             board();
+            root.querySelector(".dm-board-map").open = true;
           });
           point.title = "Grid " + x + ", " + y;
           point.style.gridColumn = String(x);
@@ -1232,10 +1492,132 @@
           });
           if (present.length) add(point, "small", present.map(tech => tech.name).join(", "));
         });
-        list(root, "Recent activity", shift.feed.slice(-7).reverse().map(event => ops.minute(event.at) + " · " + event.text));
       }
+      const nextScroll = root.querySelector(".dm-schedule-scroll");
+      if (nextScroll) nextScroll.scrollLeft = scroll;
+      root.querySelectorAll(".dm-board-side").forEach((node, index) => { node.scrollTop = sideScroll[index] ?? 0; });
       if (moveFocus) focus(title);
-      else if (focusIndex >= 0) root.querySelectorAll("button, select, input")[focusIndex]?.focus();
+      else if (focusKey) (Array.from(root.querySelectorAll("[data-board-key]")).find(node => node.dataset.boardKey === focusKey) ??
+        root.querySelector(".dm-board-booking[aria-pressed=true]") ?? root.querySelector(".dm-board-status"))?.focus({ preventScroll: true });
+    }
+
+    function selectOrder(job) {
+      selected = job.id;
+      feedback = "";
+      board();
+    }
+
+    function draggable(control, job) {
+      if (shift.now >= 480 || !(job.status === "Queued" || (job.status === "Scheduled" && job.slot.depart >= shift.now))) return;
+      control.draggable = true;
+      control.addEventListener("dragstart", event => {
+        dragging = true;
+        event.dataTransfer.setData("text/plain", String(job.id));
+        event.dataTransfer.effectAllowed = "move";
+      });
+      control.addEventListener("dragend", () => { dragging = false; });
+    }
+
+    function schedule(layout, selectedJob) {
+      const panel = add(layout, "section", undefined, "dm-schedule");
+      const top = add(panel, "div", undefined, "dm-schedule-top");
+      add(top, "h4", "Technician schedule");
+      add(top, "p", "Drag a work order onto a lane, or select an order and choose an hour. Use Assign for the earliest opening.", "dm-board-caption");
+      add(top, "p", "P4 emergency  ·  P8 priority  ·  P24 routine  ·  PM maintenance. Response windows are fictional.", "dm-board-caption");
+      const status = add(top, "p", feedback || "Selected WO " + String(selectedJob.id).padStart(3, "0") +
+        (coaching ? " · Check access, travel and qualifications before booking." : ""), "dm-board-status");
+      status.setAttribute("role", "status");
+      status.tabIndex = -1;
+      if (/Conflict|Blocked|blocked|MISSED/.test(feedback)) status.classList.add("dm-urgent");
+      const scroller = add(panel, "div", undefined, "dm-schedule-scroll");
+      const grid = add(scroller, "div", undefined, "dm-schedule-grid");
+      const horizon = Math.max(480, Math.ceil(Math.max(...shift.jobs.map(job => job.slot?.end ?? 0)) / 60) * 60);
+      const ruler = add(grid, "div", undefined, "dm-schedule-row dm-schedule-ruler");
+      add(ruler, "span", "FIELD TEAM", "dm-lane-label");
+      const hours = add(ruler, "div", undefined, "dm-lane-time");
+      hours.style.setProperty("--hours", String(horizon / 60));
+      for (let time = 0; time < horizon; time += 60) add(hours, "time", ops.minute(time));
+
+      function place(job, tech, start) {
+        selected = job.id;
+        feedback = ops.place(shift, job, tech, start);
+        board();
+      }
+      for (const tech of shift.techs) {
+        const row = add(grid, "div", undefined, "dm-schedule-row");
+        const label = add(row, "div", undefined, "dm-lane-label");
+        add(label, "strong", tech.name);
+        add(label, "small", "Tier " + tech.tier + " · " + tech.skills.join(" / "));
+        const unavailable = tech.unavailable > shift.now;
+        add(label, "small", unavailable ? "Unavailable until " + ops.minute(tech.unavailable) :
+          shift.now < tech.start ? "Starts " + ops.minute(tech.start) :
+          shift.now >= tech.end ? "Off shift" : "Shift ends " + ops.minute(tech.end), unavailable ? "dm-urgent" : "");
+        const quote = ops.quote(shift, selectedJob, tech);
+        if (selectedJob.status === "Queued" && quote.qualified && shift.now < 480) {
+          const assign = button(label, "Assign · " + ops.minute(quote.start) + " · " + quote.travel + "m drive", () => {
+            feedback = ops.assign(shift, selectedJob, tech);
+            board();
+          });
+          assign.dataset.boardKey = "assign-" + tech.id;
+        }
+        const lane = add(row, "div", undefined, "dm-lane");
+        lane.style.setProperty("--hours", String(horizon / 60));
+        for (let time = 0; time < horizon; time += 60) {
+          const cell = button(lane, "+", () => place(selectedJob, tech, time));
+          cell.setAttribute("aria-label", tech.name + " at " + ops.minute(time));
+          cell.dataset.boardKey = "slot-" + tech.id + "-" + time;
+          cell.className = "dm-board-cell";
+          cell.disabled = time < shift.now || time >= 480;
+        }
+        lane.addEventListener("dragover", event => {
+          if (!dragging) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          lane.classList.add("dm-drop-target");
+        });
+        lane.addEventListener("dragleave", event => {
+          if (!lane.contains(event.relatedTarget)) lane.classList.remove("dm-drop-target");
+        });
+        lane.addEventListener("drop", event => {
+          if (!dragging) return;
+          event.preventDefault();
+          dragging = false;
+          lane.classList.remove("dm-drop-target");
+          const job = shift.jobs.find(order => order.id === Number(event.dataTransfer.getData("text/plain")));
+          const bounds = lane.getBoundingClientRect();
+          const minute = Math.floor(((event.clientX - bounds.left) / bounds.width * horizon) / 15) * 15;
+          if (job) place(job, tech, Math.max(0, minute));
+        });
+        function segment(node, start, end) {
+          node.style.left = 100 * start / horizon + "%";
+          node.style.width = 100 * Math.max(0, Math.min(end, horizon) - start) / horizon + "%";
+        }
+        const wait = Math.max(tech.start, tech.unavailable);
+        if (wait > shift.now) segment(add(lane, "span", undefined, "dm-board-blocked"), shift.now, wait);
+        if (tech.end < horizon) segment(add(lane, "span", undefined, "dm-board-off"), tech.end, horizon);
+        for (const job of shift.jobs.filter(order => order.slot?.tech === tech.id)) {
+          const { depart, start, end, travel } = job.slot;
+          if (travel) {
+            const drive = add(lane, "span", travel + "m", "dm-board-drive");
+            drive.title = travel + " minutes travel";
+            segment(drive, depart, start);
+          }
+          const booking = button(lane, "", () => selectOrder(job));
+          const atRisk = job.missed || start > job.due;
+          booking.className = "dm-board-booking dm-priority-" + job.priority.toLowerCase() +
+            (atRisk ? " dm-booking-risk" : "") + (job.status === "Completed" ? " dm-booking-complete" : "");
+          booking.dataset.boardKey = "booking-" + job.id;
+          booking.setAttribute("aria-pressed", String(selectedJob.id === job.id));
+          booking.title = job.issue + " · " + ops.minute(start) + "–" + ops.minute(end) + " · " + job.status;
+          add(booking, "strong", "#" + job.id + " · " + ops.sites[job.site][0]);
+          add(booking, "small", job.priority + " · " + ops.minute(start) + "–" + ops.minute(end) +
+            (job.missed ? " · MISSED" : atRisk ? " · AT RISK" : ""));
+          segment(booking, start, end);
+          draggable(booking, job);
+        }
+        const now = add(lane, "span", undefined, "dm-board-now");
+        now.style.left = 100 * shift.now / horizon + "%";
+      }
     }
     function render(answer, scene, moveFocus) {
       save(saveKey, scene ? { rookie: run.snapshot(), coaching, answer, scene } : null);
@@ -1360,4 +1742,4 @@
   }
 })();
 
-</script></html>
+</script></body></html>
