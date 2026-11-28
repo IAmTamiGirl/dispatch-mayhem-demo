@@ -311,6 +311,43 @@
 @media (min-width: 1180px) {
   .dm-dispatch-workspace .dm-board-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
+.dispatch-mayhem .dm-level-actions { display: grid; gap: .4rem; margin-top: 1rem; }
+.dispatch-mayhem .dm-level-actions button { width: 100%; text-align: center; }
+.dispatch-mayhem .dm-primary { color: #092421; background: #8ce3d2; border-color: #a4f3e5; }
+.dispatch-mayhem .dm-primary:hover { background: #b5f6e9; }
+.dispatch-mayhem .dm-help-button { border-color: #7bcdbf; }
+.dm-dispatch-workspace .dm-help-button { min-height: 34px; padding: 4px 9px; }
+.dispatch-mayhem .dm-help-dialog {
+  color: #f2f6f8;
+  background: #182536;
+  border: 1px solid #79baad;
+  border-radius: 10px;
+  width: min(680px, calc(100% - 2rem));
+  max-height: 85vh;
+  overflow: auto;
+  padding: 1.3rem;
+}
+.dispatch-mayhem .dm-help-dialog::backdrop { background: #050c16cc; }
+.dispatch-mayhem .dm-help-dialog button { margin-inline-end: .35rem; }
+.dispatch-mayhem .dm-guide-target { outline: 3px solid #ffd482; outline-offset: -3px; scroll-margin-block: 12px; }
+.dispatch-mayhem .dm-guide {
+  margin: 0 0 .85rem;
+  background: #17293a;
+  color: #f2f6f8;
+  border: 2px solid #ffd482;
+  border-radius: 9px;
+  padding: 12px;
+}
+.dispatch-mayhem .dm-guide progress { width: 100%; height: 8px; display: block; margin: 0 0 .55rem; accent-color: #8ce3d2; }
+.dispatch-mayhem .dm-guide-why { color: #a4f3e5; }
+.dispatch-mayhem .dm-guide h3 { font-size: 18px; }
+.dispatch-mayhem .dm-guide p { margin: 0 0 .5rem; }
+.dispatch-mayhem .dm-guide button { min-height: 34px; padding: 3px 8px; font-size: 12px; }
+.dispatch-mayhem .dm-guide-wait { color: #ffd482; }
+.dispatch-mayhem .dm-guide-ready { color: #98efdb; }
+.dispatch-mayhem button:disabled { cursor: not-allowed; opacity: .6; }
+.dm-dispatch-workspace .dm-lane-label.dm-tech-eligible { box-shadow: inset 3px 0 #8ce3d2; background: #17343d; }
+.dm-dispatch-workspace .dm-tech-ineligible small:last-of-type { color: #c1cddb; }
 
 </style>
 <body class="dm-preview-page">
@@ -812,12 +849,25 @@
     return day ? `Day ${day + 1} ${clock}` : clock;
   };
 
-  function create(level, random = Math.random) {
+  function create(level, random = Math.random, mode = "challenge") {
     const state = { level, now: 0, jobs: [], feed: [], incidents: 0, customer: 75, fees: 0,
       resolvedEvents: {}, externalDelays: 0,
       disruptionAt: 60, dispatched: 0, handoffs: {}, done: false,
       techs: crew.slice(0, level >= 4 ? 8 : 6).map(([name, tier, skills, site], id) =>
         ({ id, name, tier, skills, site, start: id % 3 * 15, end: 450 + id % 3 * 15, unavailable: 0 })) };
+    if (mode !== "challenge") {
+      state.exercise = mode;
+      state.techs = state.techs.slice(0, 3);
+      state.techs[2].skills = ["Controls", "Chiller", "Rigging", "RTU"];
+      for (let i = 0; i < 5; i++) {
+        const kind = level >= 4 && i === 4 ? "crane" : null;
+        const job = addJob(state, () => (i + 0.1) / 5, kind);
+        job.site = [0, 1, 2, 1, 2][i];
+        job.access = i !== 4;
+      }
+      log(state, "Practice board open. Try bookings freely; results stay out of your career record.");
+      return state;
+    }
     for (let i = 0; i < (level === 5 ? 7 : 12); i++) addJob(state, random);
     if (level >= 4) {
       addJob(state, random, "crane");
@@ -940,7 +990,7 @@
           if (depart < Math.max(priorEnd, worker.unavailable, state.now, order.releaseAt ?? 0)) {
             return `Conflict: #${order.id} needs ${travel} min travel plus a clear route and available technician.`;
           }
-          if (order.vendorEnd && end > order.vendorEnd) return `Conflict: #${order.id} exceeds the vendor window.`;
+        if (order.vendorEnd && end > order.vendorEnd) return `Conflict: #${order.id} exceeds the vendor window. Try an earlier start.`;
           plans.set(order, { tech: id, depart, start: entry.start, end, travel,
             overtime: Math.max(0, end - Math.max(worker.end, depart)), qualified: true });
         }
@@ -1009,12 +1059,27 @@
           log(state, `#${job.id} missed its response window${job.updated ? " despite a proactive update" : " and escalated without an ETA update"}.`);
         }
       }
-      if (state.level >= 3 && state.now === state.disruptionAt) disrupt(state, random);
-      if (state.level === 5 && state.now <= 350 && state.now % 45 === 0) {
+      if (state.level >= 3 && state.now === state.disruptionAt && !state.exercise) disrupt(state, random);
+      if (state.level === 5 && !state.exercise && state.now <= 350 && state.now % 45 === 0) {
         const job = addJob(state, random);
         log(state, `Incoming #${job.id}: ${job.issue}.`);
       }
     }
+  }
+
+  function exerciseAlert(state) {
+    const job = state.jobs[2];
+    if (state.level === 3 && !job.slot) {
+      job.access = false;
+      log(state, `#${job.id}: roof access denied. Confirm access before releasing the call.`);
+      const worker = state.techs[0];
+      worker.unavailable = 30;
+      log(state, `${worker.name} reports a late start on the next call. The roster shows the availability hold.`);
+    } else {
+      log(state, `#${job.id}: ${state.level === 5 ? "competing emergency needs triage" : "customer requests an ETA"}.`);
+    }
+    job.updated = false;
+    return job;
   }
 
   function disrupt(state, random) {
@@ -1089,7 +1154,7 @@
       travel: sum(active, job => job.slot.travel), overtime: sum(active, overtime), score };
   }
 
-  const api = { sites, projects, checksFor, minute, create, log, quote, assign, place, unassign, advance, report };
+  const api = { sites, projects, checksFor, minute, create, log, quote, assign, place, unassign, advance, report, exerciseAlert };
   scope.DispatchMayhemOperations = api;
   if (typeof module !== "undefined") module.exports = api;
 })(globalThis);
@@ -1104,6 +1169,66 @@
   const difficulties = [
     level.name, "Chaos Coordinator", "Controlled Chaos", "Dispatch Boss", "Survive the Shift"
   ];
+  const lessons = [
+    ["Foundation · knowledge-based", "Recognize safe dispatch decisions.", "Answer ten multiple-choice calls.", "Choose the safest workable response.", "Decision points, six competencies and critical safety incidents.", "10-question shift"],
+    ["Introductory · simulation", "Match skills, routes and response priorities.", "Assign six technicians on an hourly board.", "Cover urgent calls without creating conflicts.", "Completions, response targets, customer satisfaction and handoffs.", "12 work orders"],
+    ["Intermediate · simulation", "Recover from access problems, callouts and new emergencies.", "Replan the board as disruptions arrive.", "Protect response targets when the plan changes.", "Completions, response targets, customer satisfaction and handoffs.", "12 starting orders plus disruptions"],
+    ["Advanced · simulation", "Coordinate cranes, permits and vendor windows.", "Manage eight technicians and two project types.", "Release projects safely while controlling costs.", "Service outcomes and handoffs determine rank; margin and overtime are reported separately.", "14 starting orders plus disruptions"],
+    ["Expert · simulation", "Manage competing calls and hand off unfinished work.", "Dispatch through an eight-hour simulated day.", "Keep customers informed and leave a usable handoff.", "Completions, response targets, satisfaction, safety and documented handoffs.", "8 simulated hours with dynamic arrivals"]
+  ];
+  const boardTutorial = [
+    ["Welcome to dispatch", "You own the board. Keep urgent work moving and give every unfinished call an owner. No, technicians cannot teleport.", ".dm-schedule"],
+    ["Meet the shift clock", "Time starts paused. Advance 15 minutes moves the clock once; Run clock starts paced progression in a normal shift.", ".dm-board-toolbar"],
+    ["Find unassigned work", "The left queue contains work nobody has booked. A selected job gets a bright border.", ".dm-dispatch-queue"],
+    ["Read priority and due time", "P4 means a four-hour response window, P8 eight hours, P24 twenty-four hours. PM is scheduled preventive maintenance. Use the actual due time on each order.", ".dm-dispatch-queue"],
+    ["Select a work order", "Click WO 001 in the unassigned queue. Its details will appear on the right.", ".dm-dispatch-queue", "selected"],
+    ["Review the work order", "Read the site, required specialty, response target, duration and access status before you book.", ".dm-board-inspector"],
+    ["Find the field team", "Technician names are on the left edge of the timeline. An outlined roster label means the selected order matches that technician's qualifications.", ".dm-schedule-scroll"],
+    ["Compare skills and availability", "Tier 1 covers PM, Tier 2 handles standard repairs, and Tier 3 tackles advanced work. Specialty is separate from tier. Check the starting site, shift hours and any unavailable band.", ".dm-schedule-scroll"],
+    ["Make your first assignment", "Use Mara's earliest-opening Assign button for WO 001. A colored booking should appear in her lane.", ".dm-schedule-scroll", "assigned"],
+    ["Try a timed booking", "Select WO 002, then drag it to Wes at 10:00. You can also click his 10:00 slot or use the exact-time form.", ".dm-schedule", "timed"],
+    ["Read travel and repair time", "Hatched blocks are driving minutes. The colored block is service time. A later service start can still require earlier departure.", ".dm-schedule-scroll"],
+    ["Move a booking", "Select the WO 002 booking, then click Wes at 11:00 or drag the booking there. The exact-time controls can also move it.", ".dm-schedule", "moved"],
+    ["Recognize conflicts and late jobs", "An overlapping booking or insufficient travel produces a conflict and leaves your route intact. Dashed blocks flag response risk; MISSED means the target has passed.", ".dm-schedule"],
+    ["Respond to an incoming alert", "Open the WO 003 alert in the operations feed and review its action or hold.", ".dm-dispatch-alerts", "alert"],
+    ["Communicate a realistic ETA", "Use Send ETA update on WO 003. Use escalation when manager coordination is needed. An ETA is a commitment, not creative writing.", ".dm-board-inspector", "updated"],
+    ["Advance, then pause", "Try Run clock, then Pause clock. In this exercise the clock advances once and waits for you to pause it.", ".dm-board-toolbar", "clock"],
+    ["Finish a shift", "Technicians start and complete booked work as time advances. Finish shift appears when there is no work left or the shift ends. Document unfinished work first.", ".dm-board-toolbar"],
+    ["Understand performance", "The report explains completed work, response targets, customer satisfaction and handoffs. Critical safety incidents cap challenge ranks. Tutorial mistakes stay in this exercise.", ".dm-board-metrics"]
+  ];
+  const rookieTutorial = [
+    ["Welcome to Dispatch Rookie", "Read the call and choose the safest workable decision. This level is knowledge practice before the interactive board.", ".dm-case"],
+    ["Make a dispatch decision", "Try the highlighted answer, or choose any response you think is stronger. Every option produces feedback; there is no penalty in this exercise.", ".dm-choices", "answered"],
+    ["Read the decision feedback", "Review the score and why the decision helped or hurt. Select Next call to see the next scenario.", ".dm-feedback", "next-call"],
+    ["Read the performance report", "Finish the exercise call to open the report. The challenge reports six competencies, decisions, achievements and critical incidents.", ".dm-case", "report"]
+  ];
+  const tutorialReasons = {
+    "Welcome to dispatch": "A named owner and realistic plan keep urgent work from disappearing between shifts.",
+    "Meet the shift clock": "Pausing lets you plan before simulated travel and response windows consume the shift.",
+    "Find unassigned work": "A queued order has no technician committed, even when its due time is close.",
+    "Read priority and due time": "Triage by response commitment and impact so maintenance does not crowd out a time-sensitive call.",
+    "Select a work order": "Confirm the work-order number before scheduling so you send the right technician to the right site.",
+    "Review the work order": "Misreading site access or the required specialty can turn a single visit into a return trip.",
+    "Find the field team": "Reading each lane together with the selected order lets you compare qualified options quickly.",
+    "Compare skills and availability": "A qualified tech cannot protect the ETA if they are off shift, unavailable, or too far away.",
+    "Make your first assignment": "Putting routine work on a qualified Tier 1 technician preserves specialists for failures only they can resolve.",
+    "Try a timed booking": "A planned start gives the customer and field crew a shared window and leaves room for travel.",
+    "Read travel and repair time": "Travel consumes capacity and can create a conflict even when the service blocks do not overlap.",
+    "Move a booking": "Replanning protects commitments when a job slips. Check drive time before promising the new ETA.",
+    "Recognize conflicts and late jobs": "An impossible route creates missed commitments, repeat calls, and potentially overtime.",
+    "Respond to an incoming alert": "The board can become stale in minutes. Check the affected order before sending a technician.",
+    "Communicate a realistic ETA": "An honest update lets the customer plan and gives dispatch a chance to escalate before a deadline is missed.",
+    "Advance, then pause": "Advance to see the effect of a plan, then pause to assess it before more time passes.",
+    "Finish a shift": "A handoff makes unfinished work actionable for the next dispatcher instead of leaving them to reconstruct your day.",
+    "Understand performance": "A shift is more than completed calls. Safety, response commitments and clean ownership matter too.",
+    "Recover from a disruption": "A confirmed access path prevents a wasted trip or unsafe site entry. Keep the customer informed while staffing changes.",
+    "Release a crane project": "Missing one approval can strand equipment and crews or create a safety risk. Verify the complete checklist before release.",
+    "Leave a usable handoff": "A named owner and concrete next action prevent a live customer issue from going unanswered overnight.",
+    "Welcome to Dispatch Rookie": "Early decisions shape how safely and efficiently the field crew can respond.",
+    "Make a dispatch decision": "Your choice can protect safety, customer trust and technician capacity even before a truck moves.",
+    "Read the decision feedback": "The reason behind a decision transfers to the next call, even when the facts change.",
+    "Read the performance report": "Reviewing the pattern of decisions shows which competencies need more practice."
+  };
   for (const root of document.querySelectorAll("[data-dispatch-mayhem]")) mount(root);
 
   function mount(root) {
@@ -1113,6 +1238,14 @@
     let generation = 0;
     let shift, selected, timer, speed = 5, coaching = true, feedback = "";
     let dragging = false;
+    let mode = "challenge", guide = null, activeLevel = 0, rookieAnswer, rookieScene;
+    const tutorialKey = "dispatch-mayhem-v31-tutorials";
+    const quickTutorialKey = "dispatch-mayhem-v31-new-mechanics";
+    const prefsKey = "dispatch-mayhem-v31-preferences";
+    const preferences = read(prefsKey, {});
+    let challengeCoaching = Boolean(preferences.challengeCoaching);
+    speed = [1, 5, 15].includes(preferences.speed) ? preferences.speed : 5;
+    sound = Boolean(preferences.sound);
     const saveKey = "dispatch-mayhem-v3-shift";
     const careerKey = "dispatch-mayhem-v3-career";
     const badgeKey = "dispatch-mayhem-v3-badges";
@@ -1129,6 +1262,25 @@
       try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Offline storage may be disabled. */ }
     }
     function pause() { clearInterval(timer); timer = undefined; }
+    function signal(name) {
+      if (!guide) return;
+      if (guide.steps[guide.index][3] === name && !guide.events.has(name)) guide.focusNext = true;
+      guide.events.add(name);
+    }
+    function persistPreference() { save(prefsKey, { speed, sound, challengeCoaching }); }
+    function practiceAction(action) {
+      const incidents = shift.incidents;
+      const fees = shift.fees;
+      const result = action();
+      if (mode !== "challenge") {
+        shift.incidents = incidents;
+        shift.fees = fees;
+        if (result.includes("critical incident")) return "Release blocked. Verify access and all prerequisites before booking. No penalty in this exercise.";
+      }
+      if (/^Conflict/.test(result)) return result + " Try a later time or another qualified technician.";
+      if (result === "Assignment booked.") return "Assignment booked. Select the colored block to review or move it.";
+      return result;
+    }
     function add(parent, tag, content, className) {
       const element = document.createElement(tag);
       if (content !== undefined) element.textContent = content;
@@ -1145,6 +1297,191 @@
     function focus(element) {
       element.tabIndex = -1;
       element.focus();
+    }
+    function help() {
+      const wasRunning = Boolean(timer);
+      pause();
+      if (guide?.clockRunning) { guide.clockRunning = false; board(); }
+      if (wasRunning && shift && activeLevel > 1 && !shift.done) board();
+      const previous = root.querySelector(".dm-help-button");
+      const dialog = add(root, "dialog", undefined, "dm-help-dialog");
+      dialog.setAttribute("aria-label", "Dispatch Mayhem help");
+      add(dialog, "h3", activeLevel ? difficulties[activeLevel - 1] + " help" : "How to Play");
+      if (activeLevel) add(dialog, "p", "Your objective: " + lessons[activeLevel - 1][3]);
+      add(dialog, "p", "The shift is paused. Close help, then use Run clock if you want to resume.");
+      if (activeLevel <= 1) list(dialog, "Rookie quick start", [
+        "Read the call, select an answer, review feedback, then choose Next call or View results.",
+        "The report shows your points and strongest and weakest competencies. Critical incidents cap the rank."
+      ]);
+      if (activeLevel !== 1) {
+        list(dialog, "Board quick start", [
+          "Choose an unassigned order. Review site access, required tier and specialty in Work order details.",
+          "Choose Assign for the earliest opening, click an hourly lane slot, or enter a service start under Book or move to an exact time. On desktop you can drag a card to a lane.",
+          "Choose a colored booking to inspect it. Drag it, use a slot, or enter a new technician and time to move it before departure. Return booking to queue clears the booking and affected downstream route.",
+          "Hatched blocks show driving or unavailable time. Small numbered hatched blocks show travel minutes. The vertical teal line is the current simulated time.",
+          "An outlined technician matches the tier and specialty. Read availability, shift hours and the lane's explanatory label before scheduling.",
+          "Review Operations feed for emergencies or disruptions. Send ETA updates or escalate for manager coordination; you still own the call."
+        ]);
+        list(dialog, "Priority and status legend", [
+          "Red P4: 4 hours. Amber P8: 8 hours. Blue P24: 24 hours. Teal PM: scheduled preventive maintenance. These are fictional response windows.",
+          "Queued → Scheduled → In service → Completed. Off-shift and unavailable are shown separately. An at-risk or missed booking has a dashed border and a text label."
+        ]);
+        list(dialog, "Clock, scoring and shift end", [
+          "Run/Pause controls the clock in challenges. Advance 15 minutes steps time manually. Minutes per tick changes automatic speed.",
+          "Challenge rank reflects completion, response targets, satisfaction and handoff coverage. Safety incidents cap rank. Revenue and labor calculations are fictional.",
+          "Enter an owner and next action for unfinished orders. Finish shift appears when the shift ends or all work is complete. Practice may end whenever you choose."
+        ]);
+        list(dialog, "Dispatch glossary", [
+          "WO: work order. ETA: estimated arrival time. PM: preventive maintenance. RTU: rooftop unit.",
+          "Controls: building automation equipment. Chiller: equipment that cools water for a building.",
+          "Handoff: the next owner and action. Vendor window: the period in which the vendor is available. Overtime: work beyond a technician's shift."
+        ]);
+      }
+      button(dialog, "Close help", () => dialog.close());
+      if (activeLevel) button(dialog, "Restart Tutorial", () => {
+        dialog.close();
+        launch(activeLevel, "tutorial", guide?.track);
+      });
+      dialog.addEventListener("close", () => { dialog.remove(); previous?.focus(); });
+      dialog.showModal();
+    }
+
+    function tutorialSteps(difficulty, track) {
+      if (difficulty === 1) return rookieTutorial;
+      const steps = [...boardTutorial];
+      if (difficulty === 3) steps.splice(15, 0, ["Recover from a disruption",
+        "WO 003 lost roof access. Confirm it again before dispatch. Mara's lane is marked unavailable until 08:30; a callout can force you to move work to another qualified technician.", ".dm-board-inspector", "access"]);
+      if (difficulty === 4) steps.splice(16, 0, ["Release a crane project",
+        "Select WO 005. Verify site access and each release prerequisite, including permits and applicable approvals. Compare the vendor window and overtime before booking.", ".dm-board-inspector", "project"]);
+      if (difficulty === 5) steps.splice(16, 0, ["Leave a usable handoff",
+        "Select an unfinished order and use Handoff owner and next action. Enter a named owner and what they should do next.", ".dm-board-inspector", "handoff"]);
+      if (track === "new") {
+        const topics = {
+          2: ["Select a work order", "Make your first assignment", "Try a timed booking", "Move a booking", "Understand performance"],
+          3: ["Respond to an incoming alert", "Communicate a realistic ETA", "Recover from a disruption", "Move a booking", "Understand performance"],
+          4: ["Release a crane project", "Understand performance"],
+          5: ["Respond to an incoming alert", "Communicate a realistic ETA", "Advance, then pause", "Leave a usable handoff", "Finish a shift"]
+        }[difficulty];
+        return topics.map(topic => steps.find(step => step[0] === topic));
+      }
+      return steps;
+    }
+
+    function finishGuide(completed) {
+      if (completed) {
+        const key = guide.track === "new" ? quickTutorialKey : tutorialKey;
+        const previous = read(key, []);
+        if (!previous.includes(activeLevel)) save(key, [...previous, activeLevel]);
+      }
+      lobby(true);
+    }
+
+    function tutorialTarget(title, required, ready) {
+      if (required && ready) return ".dm-guide-next";
+      const choices = ".dm-choices button:first-child";
+      const targets = {
+        "Welcome to dispatch": ".dm-schedule-top h4",
+        "Meet the shift clock": ".dm-board-metrics span:first-child",
+        "Find unassigned work": '[data-board-key="queue-1"]',
+        "Read priority and due time": ".dm-queue-item.dm-priority-p4 small:first-child",
+        "Select a work order": '[data-board-key="queue-1"], [data-board-key="booking-1"]',
+        "Review the work order": '[data-guide="response"]',
+        "Find the field team": ".dm-lane-label strong",
+        "Compare skills and availability": ".dm-lane-label strong + small + small",
+        "Make your first assignment": selected === 1 ? '[data-board-key="assign-0"]' : '[data-board-key="queue-1"]',
+        "Try a timed booking": selected === 2 ? '[data-board-key="slot-1-120"]' : '[data-board-key="queue-2"], [data-board-key="booking-2"]',
+        "Read travel and repair time": ".dm-board-drive, .dm-board-booking strong",
+        "Move a booking": selected !== 2 ? '[data-board-key="booking-2"], [data-board-key="queue-2"]'
+          : !shift.jobs[1].slot ? '[data-board-key="slot-1-120"]'
+          : shift.jobs[1].slot.tech === 1 && shift.jobs[1].slot.start === 180 ? '[data-board-key="slot-1-240"]'
+          : '[data-board-key="slot-1-180"]',
+        "Recognize conflicts and late jobs": '[data-board-key="booking-2"]',
+        "Respond to an incoming alert": '[data-board-key="alert-3"]',
+        "Communicate a realistic ETA": selected === 3 ? '[data-guide="eta"]' : '[data-board-key="alert-3"]',
+        "Advance, then pause": '[data-board-key="clock-run"]',
+        "Finish a shift": '[data-guide="handoff"]',
+        "Understand performance": ".dm-board-metrics span:nth-child(9)",
+        "Recover from a disruption": selected === 3 ? '[data-guide="access"]' : '[data-board-key="alert-3"]',
+        "Release a crane project": selected === 5 ? '[data-guide="access"], [data-guide="project"]:not(:disabled)' : '[data-board-key="queue-5"]',
+        "Leave a usable handoff": '[data-guide="handoff"]',
+        "Welcome to Dispatch Rookie": ".dm-case > h3",
+        "Make a dispatch decision": choices,
+        "Read the decision feedback": '[data-guide="rookie-next"]',
+        "Read the performance report": rookieAnswer ? '[data-guide="rookie-next"]' : choices
+      };
+      return targets[title];
+    }
+
+    function tutorialPanel() {
+      if (!guide) return;
+      const [title, copy, , required] = guide.steps[guide.index];
+      const ready = !required || guide.events.has(required);
+      const panel = add(root, "section", undefined, "dm-guide");
+      root.querySelector(".dm-header").after(panel);
+      panel.setAttribute("aria-label", "Guided tutorial");
+      add(panel, "p", (guide.track === "new" ? "NEW MECHANICS" : "GUIDED TUTORIAL") + " · " +
+        (guide.index + 1) + " / " + guide.steps.length, "dm-eyebrow");
+      const progress = add(panel, "progress");
+      progress.max = guide.steps.length;
+      progress.value = guide.index + 1;
+      progress.setAttribute("aria-label", "Tutorial progress");
+      const heading = add(panel, "h3", title);
+      heading.tabIndex = -1;
+      add(panel, "p", copy);
+      if (title === "Move a booking") {
+        const booking = shift.jobs[1].slot;
+        if (!booking) add(panel, "p", "WO 002 is back in the queue. Book it at 10:00 first, then move it to 11:00.");
+        else if (booking.tech === 1 && booking.start === 180) add(panel, "p", "WO 002 is already at 11:00. Move it to the highlighted 12:00 slot.");
+      }
+      add(panel, "p", "Why it matters: " + tutorialReasons[title], "dm-guide-why");
+      if (required) add(panel, "p", ready ? "Action complete. You can continue." : "Perform the highlighted action to continue.",
+        ready ? "dm-guide-ready" : "dm-guide-wait");
+      const controls = add(panel, "div", undefined, "dm-actions");
+      const back = button(controls, "Back", () => changeGuide(-1));
+      back.disabled = guide.index === 0;
+      const final = guide.index === guide.steps.length - 1;
+      const next = button(controls, final ? "Finish Tutorial" : "Next", () => final ? finishGuide(true) : changeGuide(1));
+      next.disabled = !ready;
+      next.className = "dm-guide-next";
+      button(controls, "Skip Tutorial", () => finishGuide(false));
+      button(controls, "Restart Tutorial", () => launch(activeLevel, "tutorial", guide.track));
+      const selector = tutorialTarget(title, required, ready);
+      const target = selector ? root.querySelector(selector) : null;
+      if (target) {
+        target.classList.add("dm-guide-target");
+        if (!panel.contains(target)) button(controls, "Show highlighted item", () => {
+          target.scrollIntoView({ block: "center", inline: "nearest" });
+          if (!target.matches("button, input, select, summary")) target.tabIndex = -1;
+          target.focus({ preventScroll: true });
+        });
+      } else if (required && !ready) {
+        add(panel, "p", "This exercise no longer has the expected control. Restart Tutorial to reset the practice board.", "dm-guide-wait");
+      }
+      if (guide.focusNext && ready) {
+        guide.focusNext = false;
+        requestAnimationFrame(() => { if (next.isConnected) next.focus(); });
+      }
+    }
+
+    function changeGuide(delta) {
+      guide.index += delta;
+      if (guide.steps[guide.index][3] === "alert" && !guide.alertDemo) {
+        const order = ops.exerciseAlert(shift);
+        guide.alertDemo = order.id;
+        if (order.access) signal("access");
+      }
+      if (activeLevel === 1) render(rookieAnswer, rookieScene);
+      else board();
+      root.querySelector(".dm-guide h3")?.focus();
+    }
+
+    function launch(difficulty, variant, track = "full") {
+      activeLevel = difficulty;
+      mode = variant;
+      coaching = variant !== "challenge" || challengeCoaching;
+      guide = variant === "tutorial" ? { steps: tutorialSteps(difficulty, track), index: 0, events: new Set(), clockRunning: false, track } : null;
+      if (difficulty === 1) start();
+      else startBoard(difficulty);
     }
     function notify(priority) {
       if (!sound || audio?.state !== "running") return;
@@ -1168,13 +1505,15 @@
       const toggle = button(bar, "Notification sounds", async () => {
         sound = !sound;
         toggle.setAttribute("aria-pressed", String(sound));
-        if (!sound) return;
+        if (!sound) { persistPreference(); return; }
         try {
           audio ??= new (window.AudioContext || window.webkitAudioContext)();
           await audio.resume();
+          persistPreference();
           notify();
         } catch {
           sound = false;
+          persistPreference();
           toggle.setAttribute("aria-pressed", "false");
           toggle.textContent = "Notification sounds unavailable";
           toggle.disabled = true;
@@ -1182,25 +1521,37 @@
       });
       toggle.className = "dm-toggle";
       toggle.setAttribute("aria-pressed", String(sound));
+      const helpButton = button(bar, "Help / How to Play", help);
+      helpButton.className = "dm-help-button";
+      helpButton.title = "Pause and open the controls, glossary and level objectives";
     }
     function lobby(moveFocus) {
       pause();
+      activeLevel = 0;
+      guide = null;
+      mode = "challenge";
       root.classList?.remove("dm-dispatch-workspace");
       generation++;
       header();
       const section = add(root, "section", undefined, "dm-panel");
       const heading = add(section, "h3", "Choose a difficulty");
-      const mode = add(section, "label", "Shift coaching ");
-      const select = add(mode, "select");
-      for (const name of ["Training", "Challenge"]) add(select, "option", name);
-      select.value = coaching ? "Training" : "Challenge";
-      select.addEventListener("change", () => { coaching = select.value === "Training"; });
+      add(section, "p", "Rookie is knowledge-based training. Levels 2–5 are interactive dispatch simulations. Choose How to Play for a guided walkthrough, Practice for a low-pressure exercise, or Challenge for a scored shift.");
+      add(section, "p", "First time at this level? Start with How to Play before attempting a scored shift.", "dm-guide-why");
+      add(section, "small", "Timing estimates are based on observed browser test runs and assume extra time to read, plan and book orders. Your pace will vary.");
+      const preference = add(section, "label");
+      const coach = add(preference, "input");
+      coach.type = "checkbox";
+      coach.checked = challengeCoaching;
+      add(preference, "span", " Show coaching during scored challenges");
+      coach.addEventListener("change", () => { challengeCoaching = coach.checked; persistPreference(); });
       const previous = read(saveKey, null);
       if (previous?.shift && !previous.shift.done) button(section, "Resume saved shift", () => {
         ({ shift, selected, coaching } = previous);
+        activeLevel = shift.level;
         board(true);
       });
       if (previous?.rookie) button(section, "Resume Rookie shift", () => {
+        activeLevel = 1;
         coaching = previous.coaching;
         run = createRun(level, Math.random, previous.rookie);
         render(previous.answer, previous.scene ?? run.current, true);
@@ -1214,33 +1565,48 @@
       add(collection, "summary", "Achievement collection");
       badgesView(collection, read(badgeKey, []));
       button(section, "Reset progress", () => {
-        if (!window.confirm("Clear the saved shift, career results, and badges on this browser?")) return;
+        if (!window.confirm("Clear the saved shift, career results, badges and tutorial history on this browser?")) return;
         save(saveKey, null);
         save(careerKey, {});
         save(badgeKey, []);
+        save(tutorialKey, []);
+        save(quickTutorialKey, []);
         lobby(true);
       });
       const cards = add(section, "div", undefined, "dm-difficulties");
       for (const [index, name] of difficulties.entries()) {
         const card = add(cards, "div", undefined, "dm-difficulty");
         add(card, "h4", name);
-        if (index === 0) {
-          add(card, "p", "10 calls drawn from 30 commercial HVAC scenarios.");
-          button(card, "Start Rookie shift", start);
-        } else {
-          add(card, "p", ["Build routes and assign a six-technician crew.",
-            "Recover a live board when work and staffing change.",
-            "Coordinate crane prerequisites and manage shift economics.",
-            "Run an eight-hour shift with arrivals, disruptions and handoffs."][index - 1]);
-          button(card, "Start " + name, () => startBoard(index + 1));
+        const [difficulty, learn, play, goal, score, work] = lessons[index];
+        add(card, "p", difficulty, "dm-eyebrow");
+        add(card, "p", "Learn: " + learn);
+        add(card, "p", "Play: " + play);
+        add(card, "p", "Objective: " + goal);
+        add(card, "p", "Measured by: " + score);
+        add(card, "p", "Estimated play time: " + ["5–10", "10–20", "15–25", "20–30", "20–35"][index] + " min · " + work);
+        const actions = add(card, "div", undefined, "dm-level-actions");
+        for (const [label, variant] of [["How to Play", "tutorial"], ["Practice Mode", "practice"], ["Start Challenge", "challenge"]]) {
+          const control = button(actions, label, () => launch(index + 1, variant));
+          control.setAttribute("aria-label", label + " — " + name);
+          if (variant === "challenge") control.className = "dm-primary";
+        }
+        if (read(tutorialKey, []).includes(index + 1)) add(card, "small", "Tutorial completed on this browser.");
+        if (index > 0 && read(tutorialKey, []).some(completed => completed >= index)) {
+          const quick = button(actions, "New Mechanics Only", () => launch(index + 1, "tutorial", "new"));
+          quick.setAttribute("aria-label", "New Mechanics Only — " + name);
+          if (read(quickTutorialKey, []).includes(index + 1)) add(card, "small", "New mechanics completed.");
         }
       }
       if (moveFocus) focus(heading);
     }
     function startBoard(difficulty) {
       pause();
-      shift = ops.create(difficulty);
+      shift = ops.create(difficulty, Math.random, mode);
       selected = shift.jobs[0].id;
+      if (guide?.track === "new") {
+        if (difficulty === 3) ops.place(shift, shift.jobs[1], shift.techs[1], 120);
+        if ([3, 5].includes(difficulty)) guide.alertDemo = ops.exerciseAlert(shift).id;
+      }
       feedback = "";
       board(true);
     }
@@ -1258,10 +1624,12 @@
       const scroll = root.querySelector(".dm-schedule-scroll")?.scrollLeft ?? 0;
       const sideScroll = [...root.querySelectorAll(".dm-board-side")].map(node => node.scrollTop);
       root.classList.toggle("dm-dispatch-workspace", !shift.done);
-      save(saveKey, { shift, selected, coaching });
+      if (mode === "challenge") save(saveKey, { shift, selected, coaching });
       header();
       const stats = ops.report(shift);
       const title = add(root, "h3", shift.done ? "Final shift report" : difficulties[shift.level - 1]);
+      if (mode !== "challenge") add(root, "p", (mode === "practice" ? "Practice Mode" : "Guided Tutorial") +
+        " · Exercise only, no career penalties.", "dm-board-caption");
       const money = value => "$" + Math.round(value).toLocaleString("en-US");
       const critical = shift.incidents;
       const badges = [
@@ -1288,6 +1656,12 @@
         "First-visit resolution · " + (stats.firstFix === null ? "not assessed" : stats.firstFix + "%"),
         "ETA updates sent · " + stats.updated
       ]) add(metrics, "span", label);
+      const metricHelp = ["Current simulated day and time", "Customer satisfaction falls when response targets are missed",
+        "Pressure from unassigned work and missed response targets", "Share of available field time used",
+        "Field time beyond regular shift hours", "Value of booked but unfinished work", "Value of completed work",
+        "Value of outstanding work", "Critical incidents cap challenge rank", "Revenue less simulated labor, overtime premium and fees",
+        "Share of completed visits resolved without a return trip", "Orders that received an ETA update"];
+      [...metrics.children].forEach((metric, index) => { metric.title = metricHelp[index]; });
       if (shift.done) {
         const summary = difficulties[shift.level - 1] + " · " + stats.score + "/100 · " + rank +
           " · " + stats.completed.length + " completed · " + critical + " critical safety incidents";
@@ -1319,7 +1693,7 @@
           field.setAttribute("aria-label", "Shareable score summary");
           field.select();
         });
-        button(root, "Replay shift", () => startBoard(shift.level));
+        button(root, "Replay shift", () => launch(shift.level, mode));
         button(root, "Return to lobby", () => lobby(true));
       } else {
         const controls = add(root, "div", undefined, "dm-actions dm-board-toolbar");
@@ -1327,8 +1701,14 @@
         const rates = add(clock, "select");
         for (const value of [1, 5, 15]) add(rates, "option", String(value));
         rates.value = String(speed);
-        rates.addEventListener("change", () => { speed = Number(rates.value); });
-        const runClock = button(controls, timer ? "Pause clock" : "Run clock", () => {
+        rates.title = "Number of simulated minutes that pass per automatic tick";
+        rates.addEventListener("change", () => { speed = Number(rates.value); persistPreference(); });
+        const runClock = button(controls, timer || guide?.clockRunning ? "Pause clock" : "Run clock", () => {
+          if (guide) {
+            if (guide.clockRunning) { guide.clockRunning = false; signal("clock"); board(); }
+            else { guide.clockRunning = true; tick(speed); }
+            return;
+          }
           if (timer) pause();
           else if (shift.now < 480) timer = setInterval(() => {
             const editing = root.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
@@ -1337,15 +1717,20 @@
           board();
         });
         runClock.dataset.boardKey = "clock-run";
-        button(controls, "Advance 15 minutes", () => tick(15)).dataset.boardKey = "clock-step";
-        button(controls, "Save and return to lobby", () => lobby(true));
-        if (shift.now >= 480 || stats.remaining.length === 0) button(controls, "Finish shift", () => {
+        runClock.disabled = mode === "practice" || (guide && guide.steps[guide.index][3] !== "clock");
+        runClock.title = mode === "practice" ? "Practice advances only when you choose Advance 15 minutes" : "Start or pause automatic shift progression";
+        const advance = button(controls, "Advance 15 minutes", () => tick(15));
+        advance.dataset.boardKey = "clock-step";
+        advance.disabled = Boolean(guide);
+        advance.title = "Advance simulated time by 15 minutes without starting a countdown";
+        button(controls, mode === "challenge" ? "Save and return to lobby" : "Return to lobby", () => lobby(true));
+        if (!guide && (mode === "practice" || shift.now >= 480 || stats.remaining.length === 0)) button(controls, mode === "practice" ? "Finish Practice" : "Finish shift", () => {
           pause();
           shift.done = true;
-          const fresh = unlock(badges);
+          const fresh = mode === "challenge" ? unlock(badges) : [];
           if (fresh.length) ops.log(shift, "New badges: " + fresh.join(", ") + ".");
           const career = read(careerKey, {});
-          if (stats.score >= 70 && !critical && (!career[shift.level] || stats.score >= career[shift.level].score)) {
+          if (mode === "challenge" && stats.score >= 70 && !critical && (!career[shift.level] || stats.score >= career[shift.level].score)) {
             career[shift.level] = { score: stats.score, badges };
             save(careerKey, career);
           }
@@ -1375,7 +1760,10 @@
         if (!urgent.length) add(right, "p", "No active alerts.", "dm-board-caption");
         for (const order of urgent.slice(0, 4)) {
           const alert = button(right, "#" + order.id + " · " + (order.missed ? "Deadline missed" : order.hold ? "On hold" : "P4 emergency") +
-            " · " + ops.sites[order.site][0], () => selectOrder(order));
+            " · " + ops.sites[order.site][0], () => {
+              if (order.id === guide?.alertDemo) signal("alert");
+              selectOrder(order);
+            });
           alert.className = "dm-board-alert";
           alert.dataset.boardKey = "alert-" + order.id;
         }
@@ -1390,7 +1778,7 @@
         add(work, "h4", "#" + job.id + " · " + job.issue);
         add(work, "p", ops.sites[job.site][0] + " · " + (job.site < 3 ? "North" : job.site < 6 ? "Central" : "East") +
           " territory · " + job.skill + " tier " + job.tier + " · " + job.duration + " min estimated");
-        add(work, "p", "Response due " + ops.minute(job.due) + " · Access " + (job.access ? "verified" : "verification required"));
+        add(work, "p", "Response due " + ops.minute(job.due) + " · Access " + (job.access ? "verified" : "verification required")).dataset.guide = "response";
         if (job.slot) add(work, "p", shift.techs[job.slot.tech].name + " · " + ops.minute(job.slot.start) + "–" +
           ops.minute(job.slot.end) + " · " + job.slot.travel + " min travel · " + job.status);
         if (job.missed) add(work, "p", "Response deadline missed", "dm-urgent");
@@ -1409,8 +1797,7 @@
           const exact = button(editor, "Apply booking time", () => {
             if (!time.value || !worker.value) return;
             const [hours, minutes] = time.value.split(":").map(Number);
-            feedback = ops.place(shift, job, shift.techs.find(tech => tech.id === Number(worker.value)),
-              hours * 60 + minutes - 480);
+            bookAt(job, shift.techs.find(tech => tech.id === Number(worker.value)), hours * 60 + minutes - 480);
             board();
             root.querySelector(".dm-board-status")?.focus({ preventScroll: true });
           });
@@ -1418,9 +1805,11 @@
         }
         if (!job.access) button(work, "Confirm site access", () => {
           job.access = job.confirmed = true;
+          if (job.id === guide?.alertDemo) signal("access");
+          if (job.project && ops.checksFor(job).every(check => job.checks.includes(check))) signal("project");
           ops.log(shift, "#" + job.id + " access confirmed with site contact.");
           board();
-        });
+        }).dataset.guide = "access";
         if (job.hold) {
           add(work, "p", job.hold + (job.holdUntil ? " · available after " + ops.minute(job.holdUntil) : ""));
           const release = button(work, job.hold, () => {
@@ -1440,18 +1829,22 @@
         if (job.project && job.status === "Queued") for (const check of ops.checksFor(job)) {
           const control = button(work, (job.checks.includes(check) ? "Verified · " : "Verify · ") + check, () => {
             job.checks.push(check);
+            if (job.access && ops.checksFor(job).every(item => job.checks.includes(item))) signal("project");
             ops.log(shift, "#" + job.id + " verified " + check.toLowerCase() + ".");
             board();
           });
           control.disabled = job.checks.includes(check);
+          control.dataset.guide = "project";
         }
         add(work, "h4", "Customer communication and escalation");
         const update = button(work, job.updated ? "ETA update sent" : "Send ETA update", () => {
           job.updated = true;
+          if (job.id === guide?.alertDemo) signal("updated");
           ops.log(shift, "#" + job.id + " customer advised of status and next update.");
           board();
         });
         update.disabled = job.updated || job.status === "Completed";
+        update.dataset.guide = "eta";
         const escalate = button(work, job.escalated ? "Escalation recorded" : "Escalate to duty manager", () => {
           job.escalated = true;
           ops.log(shift, "#" + job.id + " routed to the duty manager for coordination. Dispatch retains ownership until handoff.");
@@ -1461,14 +1854,21 @@
         if (job.status !== "Completed") {
           const handoff = add(work, "label", "Handoff owner and next action ");
           const note = add(handoff, "input");
+          note.dataset.guide = "handoff";
           note.value = shift.handoffs[job.id] || "";
           note.addEventListener("input", () => {
             shift.handoffs[job.id] = note.value.trim();
-            save(saveKey, { shift, selected, coaching });
+            if (mode === "challenge") save(saveKey, { shift, selected, coaching });
+            if (guide && note.value.trim().length >= 6 && !guide.events.has("handoff")) {
+              signal("handoff");
+              root.querySelector(".dm-guide")?.remove();
+              root.querySelector(".dm-guide-target")?.classList.remove("dm-guide-target");
+              tutorialPanel();
+            }
           });
         }
         if (job.status === "Scheduled" && job.slot.depart >= shift.now) button(work, "Return booking to queue", () => {
-          ops.unassign(shift, job);
+          practiceAction(() => { ops.unassign(shift, job); return "Booking has returned to the queue."; });
           board();
         });
         const map = add(root, "details", undefined, "dm-panel dm-board-map");
@@ -1496,6 +1896,7 @@
       const nextScroll = root.querySelector(".dm-schedule-scroll");
       if (nextScroll) nextScroll.scrollLeft = scroll;
       root.querySelectorAll(".dm-board-side").forEach((node, index) => { node.scrollTop = sideScroll[index] ?? 0; });
+      tutorialPanel();
       if (moveFocus) focus(title);
       else if (focusKey) (Array.from(root.querySelectorAll("[data-board-key]")).find(node => node.dataset.boardKey === focusKey) ??
         root.querySelector(".dm-board-booking[aria-pressed=true]") ?? root.querySelector(".dm-board-status"))?.focus({ preventScroll: true });
@@ -1503,8 +1904,18 @@
 
     function selectOrder(job) {
       selected = job.id;
+      if (job.id === 1) signal("selected");
       feedback = "";
       board();
+    }
+
+    function bookAt(job, tech, start) {
+      const previous = job.slot;
+      feedback = practiceAction(() => ops.place(shift, job, tech, start));
+      if (job.id === 1 && job.slot) signal("assigned");
+      if (job.id === 2 && job.slot && job.slot !== previous && job.slot.start >= 120) signal("timed");
+      if (job.id === 2 && previous && job.slot.start >= 180 &&
+          (previous.tech !== job.slot.tech || previous.start !== job.slot.start)) signal("moved");
     }
 
     function draggable(control, job) {
@@ -1525,7 +1936,11 @@
       add(top, "p", "Drag a work order onto a lane, or select an order and choose an hour. Use Assign for the earliest opening.", "dm-board-caption");
       add(top, "p", "P4 emergency  ·  P8 priority  ·  P24 routine  ·  PM maintenance. Response windows are fictional.", "dm-board-caption");
       const status = add(top, "p", feedback || "Selected WO " + String(selectedJob.id).padStart(3, "0") +
-        (coaching ? " · Check access, travel and qualifications before booking." : ""), "dm-board-status");
+        (coaching ? " · " + (selectedJob.status === "Queued"
+          ? selectedJob.hold ? "Resolve the hold in Work order details." : !selectedJob.access ? "Confirm site access in Work order details."
+          : ops.checksFor(selectedJob).some(check => !selectedJob.checks.includes(check)) ? "Verify the project release checklist."
+          : "Choose an outlined technician and use Assign for the earliest opening."
+          : "Select a queued order to schedule more work or advance the clock.") : ""), "dm-board-status");
       status.setAttribute("role", "status");
       status.tabIndex = -1;
       if (/Conflict|Blocked|blocked|MISSED/.test(feedback)) status.classList.add("dm-urgent");
@@ -1540,7 +1955,7 @@
 
       function place(job, tech, start) {
         selected = job.id;
-        feedback = ops.place(shift, job, tech, start);
+        bookAt(job, tech, start);
         board();
       }
       for (const tech of shift.techs) {
@@ -1553,9 +1968,15 @@
           shift.now < tech.start ? "Starts " + ops.minute(tech.start) :
           shift.now >= tech.end ? "Off shift" : "Shift ends " + ops.minute(tech.end), unavailable ? "dm-urgent" : "");
         const quote = ops.quote(shift, selectedJob, tech);
+        if (selectedJob.status === "Queued" || selectedJob.status === "Scheduled") {
+          label.classList.add(quote.qualified ? "dm-tech-eligible" : "dm-tech-ineligible");
+          if (!quote.qualified) add(label, "small", "Needs tier " + selectedJob.tier + " · " + selectedJob.skill);
+        }
+        add(label, "small", "Starts at " + ops.sites[tech.site][0]);
         if (selectedJob.status === "Queued" && quote.qualified && shift.now < 480) {
           const assign = button(label, "Assign · " + ops.minute(quote.start) + " · " + quote.travel + "m drive", () => {
-            feedback = ops.assign(shift, selectedJob, tech);
+            feedback = practiceAction(() => ops.assign(shift, selectedJob, tech));
+            if (selectedJob.id === 1 && selectedJob.slot) signal("assigned");
             board();
           });
           assign.dataset.boardKey = "assign-" + tech.id;
@@ -1620,7 +2041,9 @@
       }
     }
     function render(answer, scene, moveFocus) {
-      save(saveKey, scene ? { rookie: run.snapshot(), coaching, answer, scene } : null);
+      rookieAnswer = answer;
+      rookieScene = scene;
+      if (mode === "challenge") save(saveKey, scene ? { rookie: run.snapshot(), coaching, answer, scene } : null);
       const currentGeneration = ++generation;
       header();
       const layout = add(root, "div", undefined, "dm-layout");
@@ -1657,9 +2080,9 @@
       add(panel, "p", level.name, "dm-eyebrow");
       if (!scene) {
         const report = run.report();
-        const fresh = unlock(report.achievements);
+        const fresh = mode === "challenge" ? unlock(report.achievements) : [];
         const career = read(careerKey, {});
-        if (score >= 70 && !criticalCount && (!career[1] || score >= career[1].score)) {
+        if (mode === "challenge" && score >= 70 && !criticalCount && (!career[1] || score >= career[1].score)) {
           career[1] = { score, badges: report.achievements };
           save(careerKey, career);
         }
@@ -1677,7 +2100,7 @@
         list(panel, "Recommended training", report.recommendations.map(category => category.topic));
         list(panel, "Decision history", run.history.map(event => event.title + " · " + event.label + " · " + event.feedback));
         const actions = add(panel, "div", undefined, "dm-actions");
-        button(actions, "Replay shift", start);
+        if (!guide) button(actions, "Replay shift", start);
         button(actions, "Print report", () => window.print());
         button(actions, "Show shareable score", () => {
           const field = add(panel, "input");
@@ -1688,6 +2111,8 @@
         });
         button(actions, "Return to lobby", () => lobby(true));
         if (moveFocus) focus(heading);
+        signal("report");
+        tutorialPanel();
         return;
       }
       add(panel, "p", (answer ? "Call reviewed" : "Incoming call " + (turns + 1)) + " · " + scene.category, "dm-muted");
@@ -1706,18 +2131,20 @@
         });
         if (coaching && changes.length) add(feedback, "p", changes.join(" · "), "dm-muted");
         button(panel, run.current ? "Next call" : "View results", () => {
+          signal("next-call");
           if (run.current) notify(run.current.tier);
           render(null, run.current, true);
-        });
+        }).dataset.guide = "rookie-next";
         focus(result);
       } else {
         const choices = add(panel, "div", undefined, "dm-choices");
         for (const [index, choice] of scene.answers.entries()) {
-          button(choices, choice.label, () => render(run.choose(index), scene, true));
+          button(choices, choice.label, () => { signal("answered"); render(run.choose(index), scene, true); });
         }
         if (moveFocus) focus(heading);
       }
-      button(panel, "Save and return to lobby", () => lobby(true));
+      button(panel, mode === "challenge" ? "Save and return to lobby" : "Return to lobby", () => lobby(true));
+      tutorialPanel();
     }
     function badgesView(parent, badges) {
       if (!badges.length) { add(parent, "p", "No badges earned yet."); return; }
@@ -1734,7 +2161,7 @@
       for (const item of items) add(group, "li", item);
     }
     function start() {
-      run = createRun(level);
+      run = createRun(mode === "challenge" ? level : { ...level, maxTurns: mode === "tutorial" ? 2 : 5 });
       notify(run.current.tier);
       render(null, run.current, true);
     }
