@@ -99,6 +99,55 @@
   .dispatch-mayhem .dm-pulse { animation: none; }
   .dispatch-mayhem .dm-meter-fill { transition: none; }
 }
+.dispatch-mayhem .dm-board-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .75rem;
+}
+.dispatch-mayhem .dm-queue-item { display: block; width: 100%; margin-block: .35rem; text-align: left; }
+.dispatch-mayhem .dm-queue-item[aria-pressed="true"] { border-color: #59ddd0; background: #173745; }
+.dispatch-mayhem .dm-tech { padding-block: .75rem; border-top: 1px solid #34516b; }
+.dispatch-mayhem .dm-map {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: .25rem;
+  background: #0c1929;
+  padding: .75rem;
+}
+.dispatch-mayhem .dm-map button { grid-column-end: span 2; padding: .3rem; overflow-wrap: anywhere; }
+.dispatch-mayhem :is(select, input) {
+  max-width: 100%;
+  color: #eef7ff;
+  background: #122237;
+  border: 1px solid #52738b;
+  padding: .45rem;
+}
+@media (max-width: 620px) {
+  .dispatch-mayhem .dm-map { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dispatch-mayhem .dm-map button { grid-area: auto !important; }
+}
+@media print {
+  .dispatch-mayhem { background: white !important; color: black !important; }
+  .dispatch-mayhem :is(button, input, .dm-header) { display: none !important; }
+  .dispatch-mayhem .dm-panel { background: white !important; color: black !important; }
+}
+.dispatch-mayhem .dm-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  padding: 0;
+  list-style: none;
+}
+.dispatch-mayhem .dm-badges li {
+  border: 1px solid #46b7ab;
+  border-radius: 999px;
+  padding: .35rem .8rem;
+  color: #a4f3e5;
+  background: #153440;
+}
+.dispatch-mayhem .dm-timeline { display: flex; flex-wrap: wrap; gap: .35rem; margin-block: .4rem; }
+.dispatch-mayhem .dm-timeline button { border-inline-start-width: .25rem; font-size: .85em; }
+.dispatch-mayhem .dm-map small { display: block; color: #a4f3e5; }
 
 </style>
 <main class="dispatch-mayhem" data-dispatch-mayhem>Loading Dispatch Mayhem…</main>
@@ -470,22 +519,28 @@
     return copy;
   }
 
-  function createRun(level, random = Math.random) {
-    const order = level.sampleSize === undefined
-      ? level.scenarios
-      : shuffle(level.scenarios, random).slice(0, level.sampleSize);
-    const scenarios = new Map(level.scenarios.map(scene => [scene.id, {
+  function createRun(level, random = Math.random, saved = null) {
+    const pool = shuffle(level.scenarios, random);
+    const core = Object.keys(training).map(category => pool.find(scene => scene.category === category)).filter(Boolean);
+    const order = level.sampleSize === undefined ? level.scenarios :
+      shuffle([...core, ...pool.filter(scene => !core.includes(scene)).slice(0, Math.max(0, level.sampleSize - core.length))]
+        .slice(0, level.sampleSize), random);
+    const scenarios = new Map(saved?.scenarios ?? level.scenarios.map(scene => [scene.id, {
       ...scene, answers: level.randomizeAnswers ? shuffle(scene.answers, random) : scene.answers
     }]));
-    const nextById = new Map(order.map((scene, i) => [scene.id, order[i + 1]?.id ?? null]));
+    const nextById = new Map(saved?.nextById ?? order.map((scene, i) => [scene.id, order[i + 1]?.id ?? null]));
     const limit = level.maxTurns ?? order.length;
-    let next = level.start ?? order[0]?.id ?? null;
-    let minutes = 8 * 60;
-    const history = [];
-    const values = { ...initial };
+    let next = saved ? saved.next : level.start ?? order[0]?.id ?? null;
+    let minutes = saved?.minutes ?? 8 * 60;
+    const history = saved?.history ?? [];
+    const values = saved?.values ?? { ...initial };
 
     return {
       get current() { return next === null ? null : scenarios.get(next); },
+      get history() { return [...history]; },
+      snapshot() {
+        return { next, minutes, history, values, scenarios: [...scenarios], nextById: [...nextById] };
+      },
       get state() {
         return { turns: history.length, limit, minutes, values: { ...values },
           score: history.reduce((total, event) => total + event.points, 0),
@@ -521,6 +576,8 @@
       return {
         name, attempts: attempts.length, strong: attempts.filter(event => event.points === event.possible && !event.critical).length,
         practice: attempts.filter(event => event.points < 6 || event.critical).length,
+        partial: attempts.filter(event => event.points > 0 && event.points < event.possible && !event.critical).length,
+        incorrect: attempts.filter(event => event.points <= 0 || event.critical).length,
         topic: training[name]
       };
     });
@@ -558,10 +615,260 @@
 
 </script>
 <script>
+(function (scope) {
+  "use strict";
+  const sites = [
+    ["North Exchange", 2, 8], ["Canyon Plaza", 4, 7], ["Heron Medical", 1, 5],
+    ["Slate Market", 7, 7], ["Copper Commons", 8, 4], ["South Foundry", 5, 2],
+    ["Juniper Data Center", 9, 8], ["Mesa Distribution", 2, 2]
+  ];
+  const crew = [
+    ["Mara", 1, ["PM"], 0], ["Wes", 2, ["PM", "RTU"], 1],
+    ["Nico", 3, ["Controls", "RTU"], 2], ["Avery", 3, ["Chiller", "RTU"], 3],
+    ["Sage", 2, ["PM", "RTU"], 4], ["Remy", 3, ["Controls", "Chiller"], 5],
+    ["Ellis", 3, ["Rigging", "RTU"], 6], ["Quinn", 2, ["PM", "RTU"], 7]
+  ];
+  const calls = [
+    ["Quarterly preventive maintenance", "PM", 1, 60, "PM"],
+    ["Airflow complaints across two suites", "RTU", 2, 75, "P8"],
+    ["Building automation controller offline", "Controls", 3, 90, "P4"],
+    ["Chiller losing capacity", "Chiller", 3, 100, "P4"],
+    ["Intermittent rooftop unit lockout", "RTU", 2, 65, "P24"]
+  ];
+  const projects = ["Equipment delivery", "Crane vendor", "Qualified crew", "Permits",
+    "Site access", "Weather window", "Applicable aviation approvals"];
+  const repairChecks = ["Approved scope", "Equipment delivery", "Subcontractor", "Site access"];
+  const checksFor = job => job.project === "crane" ? projects : job.project === "repair" ? repairChecks : [];
+  const deadline = { P4: 240, P8: 480, P24: 1440, PM: 420 };
+  const minute = value => {
+    const absolute = 480 + value;
+    const hour = Math.floor(absolute / 60);
+    const day = Math.floor(hour / 24);
+    const clock = `${String(hour % 24).padStart(2, "0")}:${String(absolute % 60).padStart(2, "0")}`;
+    return day ? `Day ${day + 1} ${clock}` : clock;
+  };
+
+  function create(level, random = Math.random) {
+    const state = { level, now: 0, jobs: [], feed: [], incidents: 0, customer: 75, fees: 0,
+      resolvedEvents: {}, externalDelays: 0,
+      disruptionAt: 60, dispatched: 0, handoffs: {}, done: false,
+      techs: crew.slice(0, level >= 4 ? 8 : 6).map(([name, tier, skills, site], id) =>
+        ({ id, name, tier, skills, site, start: id % 3 * 15, end: 450 + id % 3 * 15, unavailable: 0 })) };
+    for (let i = 0; i < (level === 5 ? 7 : 12); i++) addJob(state, random);
+    if (level >= 4) {
+      addJob(state, random, "crane");
+      addJob(state, random, "repair");
+    }
+    log(state, "Shift open. Compare travel, qualifications, timing and access before dispatch.");
+    return state;
+  }
+
+  function addJob(state, random, kind) {
+    const project = kind ?? null;
+    const [issue, skill, tier, duration, priority] = project === "crane"
+      ? ["Approved rooftop replacement", "Rigging", 3, 120, "P8"] : project === "repair"
+      ? ["Approved controls retrofit", "Controls", 3, 105, "P8"]
+      : calls[Math.floor(random() * calls.length)];
+    const job = { id: state.jobs.length + 1, issue, skill, tier, duration, priority,
+      site: Math.floor(random() * (state.level >= 4 ? sites.length : 6)),
+      arrived: state.now, due: state.now + deadline[priority],
+      access: !project && random() >= 0.35, project, checks: [], updated: false,
+      status: "Queued", revenue: project === "crane" ? 8400 : project === "repair" ? 3800 : 200 + duration * 7,
+      releaseAt: project ? 60 + Math.floor(random() * 4) * 30 : 0,
+      vendorEnd: project ? 330 + Math.floor(random() * 4) * 30 : null };
+    state.jobs.push(job);
+    return job;
+  }
+
+  function log(state, text) {
+    state.feed.push({ at: state.now, text });
+  }
+
+  function quote(state, job, tech) {
+    const previous = state.jobs.filter(order => order.slot?.tech === tech.id && order.id !== job.id)
+      .sort((a, b) => b.slot.end - a.slot.end)[0];
+    const from = sites[previous?.site ?? tech.site];
+    const to = sites[job.site];
+    const travel = previous?.site === job.site || (!previous && tech.site === job.site)
+      ? 0 : 5 + 4 * (Math.abs(from[1] - to[1]) + Math.abs(from[2] - to[2]));
+    const depart = Math.max(state.now, tech.start, tech.unavailable, previous?.slot.end ?? 0, job.releaseAt ?? 0);
+    const start = depart + travel;
+    const end = start + Math.ceil(job.duration * (tech.tier === job.tier ? 1 : 0.9));
+    return { tech: tech.id, depart, start, end, travel, overtime: Math.max(0, end - Math.max(tech.end, depart)),
+      qualified: tech.tier >= job.tier && tech.skills.includes(job.skill) };
+  }
+
+  function assign(state, job, tech) {
+    if (state.done || job.status !== "Queued") return "Only queued orders can be assigned.";
+    const slot = quote(state, job, tech);
+    if (!slot.qualified) return "Blocked: technician lacks the required qualification.";
+    if (job.hold) {
+      if (job.holdUntil) {
+        state.incidents++;
+        log(state, `#${job.id} blocked. Dispatch attempted during an active rooftop hold.`);
+        return "Blocked: rooftop hold remains active. Critical incident recorded.";
+      }
+      return "Blocked: verify replacement parts before releasing work.";
+    }
+    if (!job.access || checksFor(job).some(check => !job.checks.includes(check))) {
+      state.incidents++;
+      log(state, `#${job.id} blocked. Dispatch attempted without verified release prerequisites.`);
+      return "Release blocked and a critical incident recorded. Verify all prerequisites.";
+    }
+    if (job.vendorEnd && slot.end > job.vendorEnd) {
+      return "Blocked: work would finish after the vendor window closes. Compare another qualified route or escalate.";
+    }
+    job.slot = slot;
+    job.status = "Scheduled";
+    state.dispatched++;
+    const alternatives = state.techs.filter(other => other !== tech).map(other => quote(state, job, other))
+      .filter(other => other.qualified);
+    const faster = alternatives.some(other => slot.start - other.start >= 20 && other.overtime <= slot.overtime);
+    const notes = [slot.start > job.due && "response deadline at risk", slot.overtime && `${slot.overtime} min overtime`,
+      faster && "another qualified technician could arrive at least 20 minutes sooner"].filter(Boolean);
+    log(state, `#${job.id} booked with ${tech.name} at ${minute(slot.start)} · ${slot.travel} min travel${notes.length ? " · " + notes.join(", ") : ""}.`);
+    return notes.join(" · ") || "Assignment booked.";
+  }
+
+  function unassign(state, job, external = false) {
+    if (state.done || job.status !== "Scheduled" || job.slot.depart < state.now) return false;
+    const affected = state.jobs.filter(order => order.status === "Scheduled" && order.slot.tech === job.slot.tech &&
+      order.slot.depart >= job.slot.depart);
+    for (const order of affected) {
+      if (!external && order.project === "crane") {
+        state.fees += 450;
+        log(state, `#${order.id} crane cancellation fee · $450 fictional cost.`);
+      }
+      delete order.slot;
+      order.status = "Queued";
+    }
+    log(state, `#${job.id} and ${affected.length - 1} downstream bookings returned to the queue for rerouting.`);
+    return true;
+  }
+
+  function advance(state, minutes, random = Math.random) {
+    if (state.done) return;
+    for (let step = 0; step < minutes && state.now < 480; step++) {
+      state.now++;
+      for (const job of state.jobs) {
+        if (job.status === "Scheduled" && state.now >= job.slot.start) {
+          job.status = "In service";
+          job.responded = job.slot.start;
+        }
+        if (job.status === "In service" && state.now >= job.slot.end) {
+          job.status = "Completed";
+          if (job.returnTrip) {
+            job.returnTrip = false;
+            const revisit = addJob(state, random);
+            for (const key of ["site", "skill", "tier", "priority"]) revisit[key] = job[key];
+            revisit.issue = `Return visit for #${job.id}: confirm repair under load`;
+            revisit.isRevisit = true;
+            revisit.due = state.now + deadline[job.priority];
+            revisit.revenue = job.revenue;
+            job.revenue = 0;
+            log(state, `#${job.id} needs a return visit. Revenue remains at risk on #${revisit.id}.`);
+          } else {
+            log(state, `#${job.id} completed.`);
+          }
+        }
+        if ((job.responded === undefined || job.responded > job.due) && !job.missed && state.now > job.due) {
+          job.missed = true;
+          state.customer = Math.max(0, state.customer - (job.updated ? 4 : 12));
+          log(state, `#${job.id} missed its response window${job.updated ? " despite a proactive update" : " and escalated without an ETA update"}.`);
+        }
+      }
+      if (state.level >= 3 && state.now === state.disruptionAt) disrupt(state, random);
+      if (state.level === 5 && state.now <= 350 && state.now % 45 === 0) {
+        const job = addJob(state, random);
+        log(state, `Incoming #${job.id}: ${job.issue}.`);
+      }
+    }
+  }
+
+  function disrupt(state, random) {
+    state.disruptionAt += 45 + Math.floor(random() * 55);
+    const booked = state.jobs.filter(job => job.status === "Scheduled" && job.slot.depart >= state.now);
+    const job = booked[Math.floor(random() * booked.length)];
+    if (job && random() < 0.7) {
+      const tech = state.techs[job.slot.tech];
+      const options = ["vehicle breakdown", "technician illness", "wrong replacement part", "site access denied",
+        "lightning hold", "mall access approval required", "supplier inventory discrepancy", "technician behind schedule"];
+      const event = options[Math.floor(random() * options.length)];
+      const downstream = state.jobs.filter(order => order.status === "Scheduled" && order.slot.tech === tech.id &&
+        order.slot.depart >= job.slot.depart);
+      unassign(state, job, true);
+      for (const order of downstream) {
+        if (order.due - state.now < 90) order.due = state.now + 90;
+      }
+      state.externalDelays++;
+      if (event.includes("access")) job.access = false;
+      else if (event.includes("part") || event.includes("supplier")) job.hold = "Verify replacement part and supplier inventory";
+      else if (event === "lightning hold") job.hold = "Confirm safe conditions and release the rooftop hold";
+      else tech.unavailable = Math.max(tech.unavailable, state.now + (event === "technician illness" ? 480 : 40));
+      if (event === "lightning hold") job.holdUntil = state.now + 30;
+      log(state, `#${job.id}: ${event}. Your schedule is now a historical document.`);
+    } else {
+      const active = state.jobs.find(order => order.status === "In service" && !order.project && !order.returnTrip && !order.isRevisit);
+      const callback = state.jobs.find(order => order.missed && !order.updated && !order.callback);
+      if (callback) {
+        callback.callback = true;
+        log(state, `#${callback.id}: Customer called again for an ETA. Send a status update.`);
+        return;
+      }
+      if (active && random() < 0.35) {
+        active.returnTrip = true;
+        log(state, `#${active.id}: Initial repair is incomplete. Prepare to route a return visit.`);
+        return;
+      }
+      const urgent = addJob(state, random);
+      urgent.priority = "P4";
+      urgent.due = state.now + deadline.P4;
+      log(state, `Incoming urgent #${urgent.id}: ${urgent.issue}.`);
+    }
+  }
+
+  function report(state) {
+    const completed = state.jobs.filter(job => job.status === "Completed");
+    const remaining = state.jobs.filter(job => job.status !== "Completed");
+    const sum = (jobs, value) => jobs.reduce((total, job) => total + value(job), 0);
+    const active = state.jobs.filter(job => job.slot && job.slot.depart < state.now);
+    const worked = job => Math.max(0, Math.min(state.now, job.slot.end) - job.slot.depart);
+    const overtime = job => Math.max(0, Math.min(state.now, job.slot.end) -
+      Math.max(job.slot.depart, state.techs[job.slot.tech].end));
+    const labor = sum(active, job => worked(job) * (0.65 + state.techs[job.slot.tech].tier * 0.25));
+    const overtimeCost = sum(active, job => overtime(job) * (0.65 + state.techs[job.slot.tech].tier * 0.25) * 0.5);
+    const onTime = state.jobs.filter(job => job.responded !== undefined && job.responded <= job.due).length;
+    const missed = state.jobs.filter(job => job.missed).length;
+    const handoffs = remaining.filter(job => state.handoffs[job.id]).length;
+    const revenue = sum(completed, job => job.revenue);
+    const scheduled = sum(remaining.filter(job => job.slot), job => job.revenue);
+    const atRisk = sum(remaining, job => job.revenue);
+    const updated = state.jobs.filter(job => job.updated).length;
+    const totalAttempts = completed.length;
+    const firstFix = totalAttempts ? Math.round(100 * completed.filter(job => !job.isRevisit && job.revenue > 0).length / totalAttempts) : null;
+    const margin = revenue ? Math.round((revenue - labor - overtimeCost - state.fees) / revenue * 100) : null;
+    const capacity = state.techs.reduce((total, tech) => total + Math.max(0, Math.min(state.now, tech.end) - tech.start), 0);
+    const score = Math.min(state.incidents ? 69 : 100, Math.round(
+      40 * completed.length / state.jobs.length + 25 * onTime / Math.max(1, onTime + missed) +
+      state.customer * 0.25 + 10 * (remaining.length ? handoffs / remaining.length : 1)));
+    return { completed, remaining, revenue, scheduled, atRisk, labor, overtimeCost, onTime, missed, handoffs,
+      updated, firstFix, margin,
+      utilization: capacity ? Math.min(100, Math.round(sum(active, worked) / capacity * 100)) : 0,
+      travel: sum(active, job => job.slot.travel), overtime: sum(active, overtime), score };
+  }
+
+  const api = { sites, projects, checksFor, minute, create, log, quote, assign, unassign, advance, report };
+  scope.DispatchMayhemOperations = api;
+  if (typeof module !== "undefined") module.exports = api;
+})(globalThis);
+
+</script>
+<script>
 (function () {
   "use strict";
   const { createRun, meters } = globalThis.DispatchMayhemEngine;
   const level = globalThis.DispatchMayhemLevels.rookie;
+  const ops = globalThis.DispatchMayhemOperations;
   const difficulties = [
     level.name, "Chaos Coordinator", "Controlled Chaos", "Dispatch Boss", "Survive the Shift"
   ];
@@ -572,6 +879,23 @@
     let audio;
     let sound = false;
     let generation = 0;
+    let shift, selected, timer, speed = 5, coaching = true, feedback = "";
+    const saveKey = "dispatch-mayhem-v3-shift";
+    const careerKey = "dispatch-mayhem-v3-career";
+    const badgeKey = "dispatch-mayhem-v3-badges";
+    function unlock(names) {
+      const previous = read(badgeKey, []);
+      const fresh = names.filter(name => !previous.includes(name));
+      if (fresh.length) save(badgeKey, [...previous, ...fresh]);
+      return fresh;
+    }
+    function read(key, fallback) {
+      try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+    }
+    function save(key, value) {
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Offline storage may be disabled. */ }
+    }
+    function pause() { clearInterval(timer); timer = undefined; }
     function add(parent, tag, content, className) {
       const element = document.createElement(tag);
       if (content !== undefined) element.textContent = content;
@@ -627,10 +951,41 @@
       toggle.setAttribute("aria-pressed", String(sound));
     }
     function lobby(moveFocus) {
+      pause();
       generation++;
       header();
       const section = add(root, "section", undefined, "dm-panel");
       const heading = add(section, "h3", "Choose a difficulty");
+      const mode = add(section, "label", "Shift coaching ");
+      const select = add(mode, "select");
+      for (const name of ["Training", "Challenge"]) add(select, "option", name);
+      select.value = coaching ? "Training" : "Challenge";
+      select.addEventListener("change", () => { coaching = select.value === "Training"; });
+      const previous = read(saveKey, null);
+      if (previous?.shift && !previous.shift.done) button(section, "Resume saved shift", () => {
+        ({ shift, selected, coaching } = previous);
+        board(true);
+      });
+      if (previous?.rookie) button(section, "Resume Rookie shift", () => {
+        coaching = previous.coaching;
+        run = createRun(level, Math.random, previous.rookie);
+        render(previous.answer, previous.scene ?? run.current, true);
+      });
+      const career = read(careerKey, {});
+      add(section, "p", "Career · " + Object.keys(career).length + " levels qualified · 70+ and no critical incidents");
+      for (const [index, result] of Object.entries(career)) {
+        add(section, "p", difficulties[index - 1] + " · " + result.score + "/100 · " + result.badges.join(", "));
+      }
+      const collection = add(section, "details");
+      add(collection, "summary", "Achievement collection");
+      badgesView(collection, read(badgeKey, []));
+      button(section, "Reset progress", () => {
+        if (!window.confirm("Clear the saved shift, career results, and badges on this browser?")) return;
+        save(saveKey, null);
+        save(careerKey, {});
+        save(badgeKey, []);
+        lobby(true);
+      });
       const cards = add(section, "div", undefined, "dm-difficulties");
       for (const [index, name] of difficulties.entries()) {
         const card = add(cards, "div", undefined, "dm-difficulty");
@@ -639,12 +994,251 @@
           add(card, "p", "10 calls drawn from 30 commercial HVAC scenarios.");
           button(card, "Start Rookie shift", start);
         } else {
-          add(card, "p", "Coming soon", "dm-muted");
+          add(card, "p", ["Build routes and assign a six-technician crew.",
+            "Recover a live board when work and staffing change.",
+            "Coordinate crane prerequisites and manage shift economics.",
+            "Run an eight-hour shift with arrivals, disruptions and handoffs."][index - 1]);
+          button(card, "Start " + name, () => startBoard(index + 1));
         }
       }
       if (moveFocus) focus(heading);
     }
+    function startBoard(difficulty) {
+      pause();
+      shift = ops.create(difficulty);
+      selected = shift.jobs[0].id;
+      feedback = "";
+      board(true);
+    }
+    function tick(minutes, redraw = true) {
+      const before = shift.feed.length;
+      ops.advance(shift, minutes);
+      if (before !== shift.feed.length) notify("urgent");
+      if (shift.now >= 480) pause();
+      if (redraw) board();
+      else save(saveKey, { shift, selected, coaching });
+    }
+    function board(moveFocus) {
+      const focusIndex = [...root.querySelectorAll("button, select, input")].indexOf(document.activeElement);
+      save(saveKey, { shift, selected, coaching });
+      header();
+      const stats = ops.report(shift);
+      const title = add(root, "h3", shift.done ? "Final shift report" : difficulties[shift.level - 1]);
+      const money = value => "$" + Math.round(value).toLocaleString("en-US");
+      const critical = shift.incidents;
+      const badges = [
+        [shift.jobs.some(job => job.project === "crane" && job.status === "Completed"), "Crane Whisperer"],
+        [stats.completed.length >= 6 && stats.travel <= stats.completed.length * 20, "Windshield Time Warrior"],
+        [stats.completed.length >= 6 && !stats.overtime, "Overtime Assassin"],
+        [shift.jobs.filter(job => job.confirmed && job.status === "Completed").length >= 3, "Access Granted"],
+        [shift.resolvedEvents?.parts && shift.jobs.some(job => job.partsVerified && job.status === "Completed"), "Parts Department Detective"],
+        [shift.externalDelays >= 3 && stats.completed.length >= 6 && !critical, "Schedule Surgeon"],
+        [stats.remaining.length > 0 && stats.handoffs === stats.remaining.length, "No Tech Left Behind"],
+        [stats.score >= 85 && !critical && shift.level === 5, "Dispatch Legend"],
+        [stats.score < 35, "Goat Farming Application Pending"]
+      ].filter(([earned]) => earned).map(([, label]) => label);
+      const rank = stats.score >= 85 ? "Dispatch Elite" : stats.score >= 70 ? "Shift Lead" :
+        stats.score >= 50 ? "Board Operator" : "Needs Coaching";
+      const metrics = add(root, "div", undefined, "dm-panel dm-board-metrics");
+      for (const label of [
+        "Day 1 · " + ops.minute(shift.now), "Customer satisfaction · " + shift.customer + "%",
+        "Chaos · " + Math.min(100, shift.jobs.filter(job => job.status === "Queued").length * 6 + stats.missed * 8) + "%",
+        "Utilization · " + stats.utilization + "%", "Overtime · " + stats.overtime + " min",
+        "Revenue scheduled · " + money(stats.scheduled), "Revenue completed · " + money(stats.revenue),
+        "Revenue at risk · " + money(stats.atRisk), "Critical safety incidents · " + critical,
+        "Contribution margin · " + (stats.margin === null ? "pending revenue" : stats.margin + "%"),
+        "First-visit resolution · " + (stats.firstFix === null ? "not assessed" : stats.firstFix + "%"),
+        "ETA updates sent · " + stats.updated
+      ]) add(metrics, "span", label);
+      if (shift.done) {
+        const summary = difficulties[shift.level - 1] + " · " + stats.score + "/100 · " + rank +
+          " · " + stats.completed.length + " completed · " + critical + " critical safety incidents";
+        add(root, "p", summary);
+        add(root, "p", stats.onTime + " response windows met · " + stats.missed + " missed · " +
+          stats.remaining.length + " unfinished · " + stats.handoffs + " documented handoffs");
+        add(root, "p", "Labor " + money(stats.labor) + " · Overtime premium " + money(stats.overtimeCost) +
+          " · Crane cancellation fees " + money(shift.fees || 0) +
+          " · Contribution before materials and overhead " + money(stats.revenue - stats.labor - stats.overtimeCost - (shift.fees || 0)));
+        badgesView(root, badges);
+        list(root, "Unfinished work", stats.remaining.map(job => "#" + job.id + " " + job.issue +
+          " · " + (shift.handoffs[job.id] || "No handoff documented")));
+        list(root, "Recommended training", [
+          ...(critical ? ["Access, release authorizations and stop-work procedures"] : []),
+          ...(stats.missed ? ["Response triage and proactive ETA updates"] : []),
+          ...(stats.remaining.length > stats.handoffs ? ["Documented ownership for unfinished work"] : [])
+        ]);
+        list(root, "Operational strengths", [
+          ...(stats.onTime >= 4 && !stats.missed ? ["Response triage"] : []),
+          ...(stats.completed.length >= 5 && stats.travel <= 25 * stats.completed.length ? ["Route efficiency"] : []),
+          ...(stats.remaining.length && stats.handoffs === stats.remaining.length ? ["Handoff coverage"] : [])
+        ]);
+        list(root, "Decision history", shift.feed.map(event => ops.minute(event.at) + " · " + event.text));
+        button(root, "Print report", () => window.print());
+        button(root, "Show shareable score", () => {
+          const field = add(root, "input");
+          field.readOnly = true;
+          field.value = summary;
+          field.setAttribute("aria-label", "Shareable score summary");
+          field.select();
+        });
+        button(root, "Replay shift", () => startBoard(shift.level));
+        button(root, "Return to lobby", () => lobby(true));
+      } else {
+        add(root, "p", "Select a work order, confirm access and compare technician arrival times. The clock starts paused. P4/P8/P24 are fictional response windows; actual service agreements vary.");
+        if (coaching) add(root, "p", feedback || "Training tip: compare arrival time, specialty, and overtime. The closest technician is not always the correct technician.");
+        else if (feedback.startsWith("Blocked") || feedback.includes("critical incident")) add(root, "p", feedback);
+        const controls = add(root, "div", undefined, "dm-actions");
+        const clock = add(controls, "label", "Minutes per tick ");
+        const rates = add(clock, "select");
+        for (const value of [1, 5, 15]) add(rates, "option", String(value));
+        rates.value = String(speed);
+        rates.addEventListener("change", () => { speed = Number(rates.value); });
+        button(controls, timer ? "Pause clock" : "Run clock", () => {
+          if (timer) pause();
+          else if (shift.now < 480) timer = setInterval(() => {
+            const editing = root.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
+            if (!editing) tick(speed);
+          }, 3000);
+          board();
+        });
+        button(controls, "Advance 15 minutes", () => tick(15));
+        button(controls, "Save and return to lobby", () => lobby(true));
+        if (shift.now >= 480 || stats.remaining.length === 0) button(controls, "Finish shift", () => {
+          pause();
+          shift.done = true;
+          const fresh = unlock(badges);
+          if (fresh.length) ops.log(shift, "New badges: " + fresh.join(", ") + ".");
+          const career = read(careerKey, {});
+          if (stats.score >= 70 && !critical && (!career[shift.level] || stats.score >= career[shift.level].score)) {
+            career[shift.level] = { score: stats.score, badges };
+            save(careerKey, career);
+          }
+          board(true);
+        });
+        const layout = add(root, "div", undefined, "dm-layout");
+        const queue = add(layout, "section", undefined, "dm-panel");
+        add(queue, "h4", "Work order queue");
+        for (const job of shift.jobs) {
+          const control = button(queue, "#" + job.id + " · " + job.priority + " · " + ops.sites[job.site][0] + " · " + job.status,
+            () => { selected = job.id; board(); });
+          control.className = "dm-queue-item";
+          control.setAttribute("aria-pressed", String(selected === job.id));
+          if (job.priority === "P4") control.classList.add("dm-urgent");
+        }
+        const work = add(layout, "section", undefined, "dm-panel");
+        const job = shift.jobs.find(order => order.id === selected) ?? shift.jobs[0];
+        add(work, "h4", "#" + job.id + " · " + job.issue);
+        add(work, "p", ops.sites[job.site][0] + " · " + (job.site < 3 ? "North" : job.site < 6 ? "Central" : "East") +
+          " territory · " + job.skill + " tier " + job.tier + " · " + job.duration + " min estimated");
+        add(work, "p", "Response due " + ops.minute(job.due) + " · Access " + (job.access ? "verified" : "verification required"));
+        if (!job.access) button(work, "Confirm site access", () => {
+          job.access = job.confirmed = true;
+          ops.log(shift, "#" + job.id + " access confirmed with site contact.");
+          board();
+        });
+        if (job.hold) {
+          add(work, "p", job.hold + (job.holdUntil ? " · available after " + ops.minute(job.holdUntil) : ""));
+          const release = button(work, job.hold, () => {
+            if (!job.holdUntil) {
+              job.partsVerified = true;
+              shift.resolvedEvents.parts = true;
+            }
+            ops.log(shift, "#" + job.id + " · " + job.hold + ".");
+            delete job.hold;
+            delete job.holdUntil;
+            board();
+          });
+          release.disabled = Boolean(job.holdUntil && job.holdUntil > shift.now);
+        }
+        if (job.project) add(work, "p", (job.project === "crane" ? "Crane vendor" : "Subcontractor") +
+          " window · " + ops.minute(job.releaseAt) + "–" + ops.minute(job.vendorEnd));
+        if (job.project && job.status === "Queued") for (const check of ops.checksFor(job)) {
+          const control = button(work, (job.checks.includes(check) ? "Verified · " : "Verify · ") + check, () => {
+            job.checks.push(check);
+            ops.log(shift, "#" + job.id + " verified " + check.toLowerCase() + ".");
+            board();
+          });
+          control.disabled = job.checks.includes(check);
+        }
+        add(work, "h4", "Customer communication and escalation");
+        const update = button(work, job.updated ? "ETA update sent" : "Send ETA update", () => {
+          job.updated = true;
+          ops.log(shift, "#" + job.id + " customer advised of status and next update.");
+          board();
+        });
+        update.disabled = job.updated || job.status === "Completed";
+        const escalate = button(work, job.escalated ? "Escalation recorded" : "Escalate to duty manager", () => {
+          job.escalated = true;
+          ops.log(shift, "#" + job.id + " routed to the duty manager for coordination. Dispatch retains ownership until handoff.");
+          board();
+        });
+        escalate.disabled = job.escalated || job.status === "Completed";
+        if (job.status !== "Completed") {
+          const handoff = add(work, "label", "Handoff owner and next action ");
+          const note = add(handoff, "input");
+          note.value = shift.handoffs[job.id] || "";
+          note.addEventListener("input", () => {
+            shift.handoffs[job.id] = note.value.trim();
+            save(saveKey, { shift, selected, coaching });
+          });
+        }
+        if (job.status === "Scheduled" && job.slot.depart >= shift.now) button(work, "Return booking to queue", () => {
+          ops.unassign(shift, job);
+          board();
+        });
+        add(work, "h4", "Technician roster and schedule");
+        for (const tech of shift.techs) {
+          const slot = ops.quote(shift, job, tech);
+          const row = add(work, "div", undefined, "dm-tech");
+          add(row, "strong", tech.name + " · Tier " + tech.tier + " · " + tech.skills.join(", "));
+          add(row, "p", "Starts at " + ops.sites[tech.site][0] + " · " + ops.minute(tech.start) + "–" + ops.minute(tech.end) +
+            (tech.unavailable > shift.now ? " · unavailable until " + ops.minute(tech.unavailable) : ""));
+          const bookings = shift.jobs.filter(order => order.slot?.tech === tech.id).sort((a, b) => a.slot.depart - b.slot.depart);
+          if (bookings.length) {
+            const timeline = add(row, "div", undefined, "dm-timeline");
+            timeline.setAttribute("aria-label", tech.name + " schedule");
+            for (const order of bookings) {
+              const booking = button(timeline, "#" + order.id + " " + ops.minute(order.slot.depart) + "–" + ops.minute(order.slot.end), () => {
+                selected = order.id;
+                board();
+              });
+              booking.style.borderInlineStartColor = order.priority === "P4" ? "#ff8292" : "#46b7ab";
+            }
+          } else add(row, "p", "No bookings");
+          const assign = button(row, slot.qualified ? "Assign · " + slot.travel + " min travel · ETA " + ops.minute(slot.start) +
+            (slot.overtime ? " · " + slot.overtime + " min OT" : "") : "Specialty mismatch", () => {
+            feedback = ops.assign(shift, job, tech);
+            board();
+          });
+          assign.disabled = !slot.qualified || job.status !== "Queued" || shift.now >= 480;
+        }
+        const map = add(root, "section", undefined, "dm-panel");
+        add(map, "h4", "Territory schematic");
+        const grid = add(map, "div", undefined, "dm-map");
+        ops.sites.slice(0, shift.level >= 4 ? 8 : 6).forEach(([name, x, y], index) => {
+          const point = button(grid, name, () => {
+            const match = shift.jobs.find(order => order.site === index && order.status !== "Completed");
+            feedback = match ? "Selected work at " + name : "No open work at " + name;
+            if (match) selected = match.id;
+            board();
+          });
+          point.title = "Grid " + x + ", " + y;
+          point.style.gridColumn = String(x);
+          point.style.gridRow = String(10 - y);
+          const present = shift.techs.filter(tech => {
+            const latest = shift.jobs.filter(order => order.slot?.tech === tech.id && order.slot.depart <= shift.now)
+              .sort((a, b) => b.slot.depart - a.slot.depart)[0];
+            return latest ? latest.slot.start <= shift.now && latest.site === index : tech.site === index;
+          });
+          if (present.length) add(point, "small", present.map(tech => tech.name).join(", "));
+        });
+        list(root, "Recent activity", shift.feed.slice(-7).reverse().map(event => ops.minute(event.at) + " · " + event.text));
+      }
+      if (moveFocus) focus(title);
+      else if (focusIndex >= 0) root.querySelectorAll("button, select, input")[focusIndex]?.focus();
+    }
     function render(answer, scene, moveFocus) {
+      save(saveKey, scene ? { rookie: run.snapshot(), coaching, answer, scene } : null);
       const currentGeneration = ++generation;
       header();
       const layout = add(root, "div", undefined, "dm-layout");
@@ -681,18 +1275,35 @@
       add(panel, "p", level.name, "dm-eyebrow");
       if (!scene) {
         const report = run.report();
+        const fresh = unlock(report.achievements);
+        const career = read(careerKey, {});
+        if (score >= 70 && !criticalCount && (!career[1] || score >= career[1].score)) {
+          career[1] = { score, badges: report.achievements };
+          save(careerKey, career);
+        }
         const heading = add(panel, "h3", "Final shift report");
         add(panel, "p", report.rank, "dm-rank");
         add(panel, "p", "Total score · " + score + " pts");
         add(panel, "p", report.commentary);
         list(panel, "Decision breakdown", report.categories.map(category => category.attempts
-          ? category.name + " · " + category.strong + " strong / " + category.attempts + " assessed · " + category.practice + " to revisit"
+          ? category.name + " · " + category.strong + " strong · " + category.partial + " partial · " + category.incorrect + " incorrect"
           : category.name + " · Not encountered this shift"));
-        list(panel, "Achievements earned", report.achievements);
+        add(panel, "h4", "Achievements earned");
+        badgesView(panel, report.achievements);
+        if (fresh.length) add(panel, "p", "New badges: " + fresh.join(", "));
         list(panel, "Critical mistakes", report.mistakes.map(event => event.title + " · " + event.label + " " + event.feedback));
         list(panel, "Recommended training", report.recommendations.map(category => category.topic));
+        list(panel, "Decision history", run.history.map(event => event.title + " · " + event.label + " · " + event.feedback));
         const actions = add(panel, "div", undefined, "dm-actions");
         button(actions, "Replay shift", start);
+        button(actions, "Print report", () => window.print());
+        button(actions, "Show shareable score", () => {
+          const field = add(panel, "input");
+          field.readOnly = true;
+          field.value = level.name + " · " + score + "/100 · " + report.rank + " · " + criticalCount + " critical safety incidents";
+          field.setAttribute("aria-label", "Shareable score summary");
+          field.select();
+        });
         button(actions, "Return to lobby", () => lobby(true));
         if (moveFocus) focus(heading);
         return;
@@ -703,15 +1314,15 @@
       add(panel, "p", scene.prompt);
       if (answer) {
         const feedback = add(panel, "div", undefined, "dm-feedback");
-        const result = add(feedback, "h4", "Decision logged · " + answer.points + " pts");
+        const result = add(feedback, "h4", coaching ? "Decision logged · " + answer.points + " pts" : "Decision logged");
         if (answer.critical) add(feedback, "p", "Critical safety incident recorded", "dm-urgent");
         add(feedback, "p", "You chose: " + answer.label);
-        add(feedback, "p", answer.feedback);
+        if (coaching || answer.critical) add(feedback, "p", answer.feedback);
         const changes = Object.keys(meters).filter(key => answer.before[key] !== answer.after[key]).map(key => {
           const change = answer.after[key] - answer.before[key];
           return meters[key] + " " + (change > 0 ? "+" : "") + change;
         });
-        if (changes.length) add(feedback, "p", changes.join(" · "), "dm-muted");
+        if (coaching && changes.length) add(feedback, "p", changes.join(" · "), "dm-muted");
         button(panel, run.current ? "Next call" : "View results", () => {
           if (run.current) notify(run.current.tier);
           render(null, run.current, true);
@@ -724,6 +1335,12 @@
         }
         if (moveFocus) focus(heading);
       }
+      button(panel, "Save and return to lobby", () => lobby(true));
+    }
+    function badgesView(parent, badges) {
+      if (!badges.length) { add(parent, "p", "No badges earned yet."); return; }
+      const group = add(parent, "ul", undefined, "dm-badges");
+      for (const badge of badges) add(group, "li", badge);
     }
     function list(panel, title, items) {
       add(panel, "h4", title);
