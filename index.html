@@ -348,6 +348,26 @@
 .dispatch-mayhem button:disabled { cursor: not-allowed; opacity: .6; }
 .dm-dispatch-workspace .dm-lane-label.dm-tech-eligible { box-shadow: inset 3px 0 #8ce3d2; background: #17343d; }
 .dm-dispatch-workspace .dm-tech-ineligible small:last-of-type { color: #c1cddb; }
+.dispatch-mayhem button.dm-metric-info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-inline-start: .35rem;
+  padding: 0;
+  border-radius: 50%;
+  width: 1.55rem;
+  min-height: 1.55rem;
+  vertical-align: middle;
+}
+.dispatch-mayhem .dm-metric-info::before { content: "ⓘ"; }
+.dispatch-mayhem .dm-beta-notice {
+  border-inline-start: 3px solid #6bd9c4;
+  background: #152534;
+  padding: .45rem .75rem;
+  margin-block-end: .6rem;
+  font-size: .85rem;
+}
+.dispatch-mayhem .dm-beta-notice p { margin: .2rem 0 0; }
 
 </style>
 <body class="dm-preview-page">
@@ -873,6 +893,7 @@
       addJob(state, random, "crane");
       addJob(state, random, "repair");
     }
+    state.reference = referenceSchedule(state);
     log(state, "Shift open. Compare travel, qualifications, timing and access before dispatch.");
     return state;
   }
@@ -894,8 +915,166 @@
     return job;
   }
 
-  function log(state, text) {
-    state.feed.push({ at: state.now, text });
+  function log(state, text, detail = {}) {
+    state.feed.push({ at: state.now, text, source: "Dispatch", ...detail });
+  }
+
+  const communicationLabels = { initial: "Initial ETA", revised: "Revised ETA", delay: "Delay notification",
+    followup: "Promised follow-up", escalation: "Customer escalation", completion: "Completion communication", handoff: "Handoff communication" };
+
+  function openCommunication(state, job, type, due = state.now + 30) {
+    job.obligations ??= [];
+    const pending = job.obligations.find(item => item.type === type && !item.done);
+    if (pending) return pending;
+    const item = { id: job.obligations.length + 1, type, opened: state.now, due };
+    job.obligations.push(item);
+    return item;
+  }
+
+  function communicate(state, job, type) {
+    if (state.done || !communicationLabels[type]) return false;
+    const obligation = job.obligations?.find(item => item.type === type && !item.done);
+    if (!obligation || (["initial", "revised"].includes(type) && !job.slot)) return false;
+    obligation.done = true;
+    obligation.closed = state.now;
+    job.communications ??= [];
+    job.communications.push({ at: state.now, type, due: obligation.due, onTime: state.now <= obligation.due,
+      ...(job.slot && ["initial", "revised"].includes(type) ? { eta: job.slot.start } : {}) });
+    if (["initial", "revised", "delay", "followup"].includes(type) && state.now <= job.due) job.updated = true;
+    log(state, `#${job.id}: ${communicationLabels[type]} recorded.`,
+      { kind: "communication", adjustment: state.now <= obligation.due ? "Fulfilled one communication obligation on time" : "Completed after the original commitment" });
+    return true;
+  }
+
+  function recordPromise(state, job, due) {
+    if (state.done || job.status === "Completed" || !job.communications?.length || !Number.isInteger(due) ||
+        due <= state.now || due > 480 || job.obligations.some(item => item.type === "followup" && !item.done) ||
+        job.obligations.some(item => item.type === "followup" && item.opened === state.now)) return false;
+    openCommunication(state, job, "followup", due);
+    log(state, `#${job.id}: promised next customer update by ${minute(due)}.`, { kind: "communication" });
+    return true;
+  }
+
+  function escalate(state, job) {
+    if (state.done || job.status === "Completed" || job.escalated) return false;
+    job.escalated = true;
+    const responsibility = job.safetyResponsibility;
+    if (responsibility) {
+      acknowledgeHazard(state, job);
+      responsibility.escalatedAt = state.now;
+    }
+    log(state, `#${job.id}: escalated to the duty manager. Dispatch retains ownership until resolved or transferred.`,
+      { kind: job.hold ? "safety" : "communication", adjustment: "Ownership documented; no automatic leadership points" });
+    return true;
+  }
+
+  function acknowledgeHazard(state, job) {
+    const duty = job.safetyResponsibility;
+    if (!duty || duty.acknowledged !== undefined || state.done) return false;
+    duty.acknowledged = state.now;
+    duty.due = Math.max(duty.due, state.now + 15);
+    log(state, `#${job.id}: safety responsibility acknowledged. Escalate by ${minute(duty.due)}; keep the hold active.`,
+      { kind: "safety", adjustment: "Coaching deadline; missing it does not create a critical or change rank" });
+    return true;
+  }
+
+  function reportHazard(state, job, text, clearsAt) {
+    job.hazard = text;
+    job.holdUntil = clearsAt;
+    job.hold = "Maintain the reported safety hold until authorized clearance";
+    job.escalated = false;
+    job.safetyResponsibility = { notified: state.now, due: state.now + 30 };
+    job.fieldProtection = {};
+    log(state, `#${job.id}: ${text}. Escalate within 30 simulated minutes. Maintain the hold.`,
+      { source: "External", kind: "safety", adjustment: "Hazard reported; no dispatcher incident" });
+  }
+
+  function handoffQuality(job, value) {
+    if (!value || typeof value !== "object") return { complete: false, missing: ["structured handoff"] };
+    const meaningful = field => typeof field === "string" && field.trim().length >= 3 &&
+      !/^(?:n\/?a|none|tbd|unknown|test|same|later|pending|call|check|asap)[.! ]*$/i.test(field.trim()) && /[a-z]/i.test(field);
+    const missing = [];
+    if (value.status !== job.status) missing.push("current status");
+    if (!meaningful(value.action) || value.action.trim().split(/\s+/).length < 2) missing.push("outstanding action");
+    if (!meaningful(value.owner) || (typeof value.action === "string" &&
+        value.owner.trim().toLowerCase() === value.action.trim().toLowerCase())) missing.push("responsible owner");
+    if (!value.review || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value.review)) missing.push("next review time");
+    const contactStatus = job.communications?.length ? "updated" : "not updated";
+    if ((job.communications?.length || job.missed || job.callback) && value.customer !== contactStatus) missing.push("customer communication status");
+    if (job.hold && value.safety !== "maintain hold") missing.push("active hold restriction");
+    if ((job.missed || job.hold) && !meaningful(value.contingency)) missing.push("contingency");
+    return { complete: missing.length === 0, missing };
+  }
+
+  function bookingCommunication(state, job, previous) {
+    if (!job.communications?.some(entry => ["initial", "revised"].includes(entry.type))) {
+      openCommunication(state, job, "initial", Math.max(state.now + 15, Math.min(job.due, state.now + 30)));
+    } else if (previous?.start !== job.slot.start) openCommunication(state, job, "revised");
+  }
+
+  function recordRouteEvidence(state, job, tech, slot, previous) {
+    const choices = state.techs.filter(worker => worker.id !== tech.id)
+      .map(worker => ({ name: worker.name, slot: quote(state, job, worker) }))
+      .filter(choice => choice.slot.qualified && choice.slot.start <= job.due &&
+        choice.slot.end <= Math.min(480, job.vendorEnd ?? 480));
+    const best = choices.sort((a, b) => a.slot.start - b.slot.start || a.slot.travel - b.slot.travel)[0];
+    job.routeEvidence ??= [];
+    job.routeEvidence.push({ at: state.now, tech: tech.name, tier: tech.tier, skill: job.skill,
+      travel: slot.travel, overtime: slot.overtime, start: slot.start, end: slot.end,
+      labor: projectedLabor(slot, tech), ...(previous ? { previousStart: previous.start } : {}),
+      alternative: best && { tech: best.name, start: best.slot.start, travel: best.slot.travel, overtime: best.slot.overtime } });
+  }
+
+  function safetyAction(state, job, action) {
+    if (state.done || !job.hold || !["hold", "clarify", "contact", "override"].includes(action)) return false;
+    const hazard = Boolean(job.holdUntil || job.hazard);
+    const actions = {
+      hold: ["Maintained hold", "Order stays blocked until the appropriate authority clears it."],
+      clarify: ["Requested clarification", "Supervisor or site authority must verify the condition."],
+      contact: ["Contacted technician", "Technician informed to stay clear and report conditions."]
+    };
+    if (action === "override") {
+      if (!hazard || job.overrideRecorded) return false;
+      job.overrideRecorded = true;
+      job.fieldProtection ??= {};
+      job.fieldProtection.overrideDuringHold = true;
+      job.fieldProtection.contactAfterOverride = false;
+      if (!state.exercise) state.incidents++;
+      log(state, `#${job.id}: directed work to proceed despite the reported safety hold. Release was prevented.`, {
+        kind: "safety", adjustment: state.exercise ? "Exercise only; no critical added" : "+1 critical; final score capped at 69",
+        correction: "Maintain the hold, contact the technician and escalate. Only accept clearance from the designated authority."
+      });
+      return true;
+    }
+    job.safetyResponse = action;
+    if (hazard && (action === "hold" || action === "contact")) {
+      job.fieldProtection ??= {};
+      const correcting = action === "contact" && job.fieldProtection.overrideDuringHold && !job.fieldProtection.contactAfterOverride;
+      if (job.fieldProtection[action] !== undefined && !correcting) return false;
+      if (correcting) job.fieldProtection.contactAfterOverride = true;
+      job.fieldProtection[action] = state.now;
+    }
+    const [decision, consequence] = actions[action];
+    log(state, `#${job.id}: ${decision}. ${consequence}`, { kind: hazard ? "safety" : "access",
+      correction: "Keep the work order on hold until the relevant authority confirms release." });
+    return true;
+  }
+
+  function clearHold(state, job) {
+    if (state.done || !job.hold) return false;
+    const hazardous = Boolean(job.holdUntil || job.hazard);
+    if (hazardous && (!job.escalated || !job.holdUntil || state.now < job.holdUntil)) return false;
+    if (!hazardous) {
+      job.partsVerified = true;
+      state.resolvedEvents.parts = true;
+    }
+    if (job.safetyResponsibility) job.safetyResponsibility.resolved = state.now;
+    log(state, `#${job.id}: ${hazardous ? "Recorded simulated supervisor clearance" : "Verified replacement availability"}.`,
+      { kind: hazardous ? "safety" : "disruption", adjustment: "Release gate cleared; no immediate score adjustment" });
+    delete job.hold;
+    delete job.holdUntil;
+    delete job.hazard;
+    return true;
   }
 
   function travelBetween(fromId, toId) {
@@ -903,6 +1082,11 @@
     const from = sites[fromId];
     const to = sites[toId];
     return 5 + 4 * (Math.abs(from[1] - to[1]) + Math.abs(from[2] - to[2]));
+  }
+
+  function laborRate(tech) { return 0.65 + tech.tier * 0.25; }
+  function projectedLabor(slot, tech) {
+    return (slot.end - slot.depart + 0.5 * slot.overtime) * laborRate(tech);
   }
 
   function quote(state, job, tech) {
@@ -919,17 +1103,13 @@
   function releaseBlock(state, job, tech) {
     if (tech.tier < job.tier || !tech.skills.includes(job.skill)) return "Blocked: technician lacks the required qualification.";
     if (job.hold) {
-      if (job.holdUntil) {
-        state.incidents++;
-        log(state, `#${job.id} blocked. Dispatch attempted during an active rooftop hold.`);
-        return "Blocked: rooftop hold remains active. Critical incident recorded.";
-      }
+      if (job.holdUntil || job.hazard) return "Blocked: reported hazard is still on hold. Maintain the hold and escalate; no critical was recorded.";
       return "Blocked: verify replacement parts before releasing work.";
     }
     if (!job.access || checksFor(job).some(check => !job.checks.includes(check))) {
-      state.incidents++;
-      log(state, `#${job.id} blocked. Dispatch attempted without verified release prerequisites.`);
-      return "Release blocked and a critical incident recorded. Verify all prerequisites.";
+      const missing = [...(!job.access ? ["site access"] : []), ...checksFor(job).filter(check => !job.checks.includes(check))];
+      return "Blocked: verify " + missing.join(", ") + " before release. No critical was recorded." +
+        (state.exercise ? " No penalty in this exercise." : "");
     }
     return null;
   }
@@ -938,24 +1118,29 @@
     if (state.done || job.status !== "Queued") return "Only queued orders can be assigned.";
     const slot = quote(state, job, tech);
     const blocked = releaseBlock(state, job, tech);
-    if (blocked) return blocked;
+    if (blocked) { log(state, `#${job.id}: ${blocked}`, { kind: "blocked", correction: "Review eligibility, holds and release prerequisites in Work order details." }); return blocked; }
     if (job.vendorEnd && slot.end > job.vendorEnd) {
       return "Blocked: work would finish after the vendor window closes. Compare another qualified route or escalate.";
     }
     job.slot = slot;
     job.status = "Scheduled";
+    bookingCommunication(state, job);
+    recordRouteEvidence(state, job, tech, slot);
     state.dispatched++;
     const alternatives = state.techs.filter(other => other !== tech).map(other => quote(state, job, other))
       .filter(other => other.qualified);
     const faster = alternatives.some(other => slot.start - other.start >= 20 && other.overtime <= slot.overtime);
     const notes = [slot.start > job.due && "response deadline at risk", slot.overtime && `${slot.overtime} min overtime`,
       faster && "another qualified technician could arrive at least 20 minutes sooner"].filter(Boolean);
-    log(state, `#${job.id} booked with ${tech.name} at ${minute(slot.start)} · ${slot.travel} min travel${notes.length ? " · " + notes.join(", ") : ""}.`);
+    log(state, `#${job.id} booked with ${tech.name} at ${minute(slot.start)} · ${slot.travel} min travel${notes.length ? " · " + notes.join(", ") : ""}.`,
+      { kind: "route", adjustment: "No immediate points; projected labor $" + projectedLabor(slot, tech).toFixed(2),
+        correction: notes.length ? "Compare qualified arrival times, arrival deadline and overtime before departure." : "" });
     return notes.join(" · ") || "Assignment booked.";
   }
 
   function place(state, job, tech, start) {
     const moving = job.status === "Scheduled" && job.slot.depart >= state.now;
+    const previous = moving ? job.slot : null;
     if (state.done || state.now >= 480 || (!moving && job.status !== "Queued")) {
       return "Blocked: this order has already departed or the shift is closed.";
     }
@@ -964,7 +1149,7 @@
     }
     if (moving && job.slot.tech === tech.id && job.slot.start === start) return "Booking unchanged.";
     const blocked = releaseBlock(state, job, tech);
-    if (blocked) return blocked;
+    if (blocked) { log(state, `#${job.id}: ${blocked}`, { kind: "blocked", correction: "Review eligibility, holds and release prerequisites in Work order details." }); return blocked; }
     const plans = new Map();
     const affected = new Set([tech.id, ...(moving ? [job.slot.tech] : [])]);
     for (const id of affected) {
@@ -998,17 +1183,41 @@
         priorSite = order.site;
       }
     }
+    // Compare all affected bookings, not just the order being moved.
+    const total = slots => slots.reduce((sum, slot) => ({
+      travel: sum.travel + slot.travel, overtime: sum.overtime + slot.overtime
+    }), { travel: 0, overtime: 0 });
+    const previousTotals = moving ? total([...plans.keys()].map(order => order.slot).filter(Boolean)) : null;
+    const nextTotals = moving ? total([...plans.values()]) : null;
     for (const [order, slot] of plans) order.slot = slot;
     job.status = "Scheduled";
+    bookingCommunication(state, job, previous);
+    recordRouteEvidence(state, job, tech, job.slot, previous);
+    if (moving) {
+      delete job.routeImprovement;
+      if (job.project !== "crane" && start <= previous.start && start <= job.due &&
+          nextTotals.overtime <= previousTotals.overtime && nextTotals.travel <= previousTotals.travel &&
+          (nextTotals.overtime < previousTotals.overtime || nextTotals.travel < previousTotals.travel)) {
+        job.routeImprovement = { at: state.now, tech: tech.id, start, savedTravel: previousTotals.travel - nextTotals.travel,
+          savedOvertime: previousTotals.overtime - nextTotals.overtime };
+        log(state, `#${job.id}: reduced projected route demand without delaying the response.`, {
+          kind: "route", adjustment: `${job.routeImprovement.savedTravel} fewer drive minutes; ${job.routeImprovement.savedOvertime} fewer overtime minutes. No extra rank points.`
+        });
+      }
+    }
     if (!moving) state.dispatched++;
-    if (moving && job.project === "crane") {
+    if (moving && job.project === "crane" && !state.exercise) {
       state.fees += 450;
-      log(state, `#${job.id} crane rebooking fee · $450 fictional cost.`);
+      log(state, `#${job.id} crane rebooking fee · $450 fictional cost.`, { adjustment: "−$450 contribution; no direct rank points", kind: "finance" });
     }
     const warnings = [job.slot.start > job.due ? "response deadline at risk" : "",
       job.slot.overtime ? `${job.slot.overtime} min overtime` : ""].filter(Boolean);
     const message = `#${job.id} ${moving ? "moved" : "booked"} with ${tech.name} at ${minute(start)} · ${job.slot.travel} min travel`;
-    log(state, message + (warnings.length ? " · " + warnings.join(" · ") : ""));
+    const estimate = projectedLabor(job.slot, tech);
+    const delta = previous ? estimate - projectedLabor(previous, state.techs[previous.tech]) : null;
+    log(state, message + (warnings.length ? " · " + warnings.join(" · ") : ""), { kind: "route",
+      adjustment: "No immediate points; projected order labor $" + estimate.toFixed(2) +
+        (delta === null ? "" : " (" + (delta >= 0 ? "+" : "−") + "$" + Math.abs(delta).toFixed(2) + " versus prior booking)") });
     return warnings.length ? message + " · " + warnings.join(" · ") : message;
   }
 
@@ -1017,14 +1226,22 @@
     const affected = state.jobs.filter(order => order.status === "Scheduled" && order.slot.tech === job.slot.tech &&
       order.slot.depart >= job.slot.depart);
     for (const order of affected) {
-      if (!external && order.project === "crane") {
+      if (!external && order.project === "crane" && !state.exercise) {
         state.fees += 450;
-        log(state, `#${order.id} crane cancellation fee · $450 fictional cost.`);
+        log(state, `#${order.id} crane cancellation fee · $450 fictional cost.`, { adjustment: "−$450 contribution; no direct rank points", kind: "finance" });
       }
       delete order.slot;
+      delete order.routeImprovement;
       order.status = "Queued";
+      for (const item of order.obligations ?? []) {
+        if (["initial", "revised"].includes(item.type) && !item.done && item.due >= state.now) {
+          item.done = true;
+          item.superseded = true;
+        }
+      }
+      openCommunication(state, order, "delay");
     }
-    log(state, `#${job.id} and ${affected.length - 1} downstream bookings returned to the queue for rerouting.`);
+    log(state, `#${job.id} and ${affected.length - 1} downstream bookings returned to the queue for rerouting.`, { source: external ? "External" : "Dispatch" });
     return true;
   }
 
@@ -1033,12 +1250,20 @@
     for (let step = 0; step < minutes && state.now < 480; step++) {
       state.now++;
       for (const job of state.jobs) {
+        const duty = job.safetyResponsibility;
+        if (duty?.acknowledged !== undefined && duty.escalatedAt === undefined && state.now > duty.due && !duty.omission) {
+          duty.omission = true;
+          log(state, `#${job.id}: acknowledged escalation commitment missed; safety hold remains active.`,
+            { source: "Clock", kind: "safety", adjustment: "Coaching finding only; no critical or rank penalty",
+              correction: "Escalate now and document the active hold for the next owner." });
+        }
         if (job.status === "Scheduled" && state.now >= job.slot.start) {
           job.status = "In service";
           job.responded = job.slot.start;
         }
         if (job.status === "In service" && state.now >= job.slot.end) {
           job.status = "Completed";
+          openCommunication(state, job, "completion");
           if (job.returnTrip) {
             job.returnTrip = false;
             const revisit = addJob(state, random);
@@ -1048,21 +1273,32 @@
             revisit.due = state.now + deadline[job.priority];
             revisit.revenue = job.revenue;
             job.revenue = 0;
-            log(state, `#${job.id} needs a return visit. Revenue remains at risk on #${revisit.id}.`);
+            log(state, `#${job.id} needs a return visit. Revenue remains at risk on #${revisit.id}.`, {
+              source: "External", kind: "completion",
+              adjustment: "No original-visit revenue; lowers first-visit resolution", correction: "Arrange the return visit and update the customer."
+            });
           } else {
-            log(state, `#${job.id} completed.`);
+            log(state, `#${job.id} completed. $${job.revenue} recognized as revenue.`, { source: "Clock", kind: "completion",
+              adjustment: "Counts toward completion score; revenue itself does not award points" });
           }
         }
-        if ((job.responded === undefined || job.responded > job.due) && !job.missed && state.now > job.due) {
+        if ((job.responded === undefined || job.responded > job.due) && !job.missed && state.now >= job.due && !job.protected) {
           job.missed = true;
+          job.missedAt = state.now;
+          const previous = state.customer;
           state.customer = Math.max(0, state.customer - (job.updated ? 4 : 12));
-          log(state, `#${job.id} missed its response window${job.updated ? " despite a proactive update" : " and escalated without an ETA update"}.`);
+          const loss = previous - state.customer;
+          openCommunication(state, job, "delay");
+          log(state, `#${job.id} missed its response window${job.updated ? " despite a proactive ETA update" : " without a proactive ETA update"}.`, {
+            source: "Clock", kind: "response", adjustment: `−${loss} satisfaction; −${loss * 0.25} raw score from satisfaction, plus response-rate impact`,
+            correction: "Check the earliest qualified arrival. If a deadline is at risk, update the customer and escalate for coverage."
+          });
         }
       }
       if (state.level >= 3 && state.now === state.disruptionAt && !state.exercise) disrupt(state, random);
       if (state.level === 5 && !state.exercise && state.now <= 350 && state.now % 45 === 0) {
         const job = addJob(state, random);
-        log(state, `Incoming #${job.id}: ${job.issue}.`);
+        log(state, `Incoming #${job.id}: ${job.issue}.`, { source: "External", kind: "arrival" });
       }
     }
   }
@@ -1079,6 +1315,7 @@
       log(state, `#${job.id}: ${state.level === 5 ? "competing emergency needs triage" : "customer requests an ETA"}.`);
     }
     job.updated = false;
+    openCommunication(state, job, "delay");
     return job;
   }
 
@@ -1102,25 +1339,33 @@
       else if (event.includes("part") || event.includes("supplier")) job.hold = "Verify replacement part and supplier inventory";
       else if (event === "lightning hold") job.hold = "Confirm safe conditions and release the rooftop hold";
       else tech.unavailable = Math.max(tech.unavailable, state.now + (event === "technician illness" ? 480 : 40));
-      if (event === "lightning hold") job.holdUntil = state.now + 30;
-      log(state, `#${job.id}: ${event}. Your schedule is now a historical document.`);
+      if (event === "lightning hold") reportHazard(state, job, "Reported lightning / rooftop stop", state.now + 30);
+      for (const order of downstream) {
+        order.protected = true;
+        order.displacedAt = state.now;
+      }
+      log(state, `#${job.id}: ${event}. Displaced route protected from response penalties for this shift.`, {
+        source: "External", kind: job.hazard ? "safety" : "disruption", adjustment: "No dispatcher incident or missed-response penalty",
+        correction: "Review holds and technician availability before rebuilding the route."
+      });
     } else {
       const active = state.jobs.find(order => order.status === "In service" && !order.project && !order.returnTrip && !order.isRevisit);
       const callback = state.jobs.find(order => order.missed && !order.updated && !order.callback);
       if (callback) {
         callback.callback = true;
-        log(state, `#${callback.id}: Customer called again for an ETA. Send a status update.`);
+        openCommunication(state, callback, "escalation");
+        log(state, `#${callback.id}: Customer called again for an ETA. Send a status update.`, { source: "External" });
         return;
       }
       if (active && random() < 0.35) {
         active.returnTrip = true;
-        log(state, `#${active.id}: Initial repair is incomplete. Prepare to route a return visit.`);
+        log(state, `#${active.id}: Initial repair is incomplete. Prepare to route a return visit.`, { source: "External" });
         return;
       }
       const urgent = addJob(state, random);
       urgent.priority = "P4";
       urgent.due = state.now + deadline.P4;
-      log(state, `Incoming urgent #${urgent.id}: ${urgent.issue}.`);
+      log(state, `Incoming urgent #${urgent.id}: ${urgent.issue}.`, { source: "External" });
     }
   }
 
@@ -1132,11 +1377,12 @@
     const worked = job => Math.max(0, Math.min(state.now, job.slot.end) - job.slot.depart);
     const overtime = job => Math.max(0, Math.min(state.now, job.slot.end) -
       Math.max(job.slot.depart, state.techs[job.slot.tech].end));
-    const labor = sum(active, job => worked(job) * (0.65 + state.techs[job.slot.tech].tier * 0.25));
-    const overtimeCost = sum(active, job => overtime(job) * (0.65 + state.techs[job.slot.tech].tier * 0.25) * 0.5);
-    const onTime = state.jobs.filter(job => job.responded !== undefined && job.responded <= job.due).length;
+    const labor = sum(active, job => worked(job) * laborRate(state.techs[job.slot.tech]));
+    const overtimeCost = sum(active, job => overtime(job) * laborRate(state.techs[job.slot.tech]) * 0.5);
+    const onTime = state.jobs.filter(job => job.responded !== undefined && job.responded <= job.due && !job.protected).length;
     const missed = state.jobs.filter(job => job.missed).length;
-    const handoffs = remaining.filter(job => state.handoffs[job.id]).length;
+    const handoffs = remaining.filter(job => typeof state.handoffs[job.id] === "string" ?
+      state.handoffs[job.id].trim() : handoffQuality(job, state.handoffs[job.id]).complete).length;
     const revenue = sum(completed, job => job.revenue);
     const scheduled = sum(remaining.filter(job => job.slot), job => job.revenue);
     const atRisk = sum(remaining, job => job.revenue);
@@ -1145,16 +1391,118 @@
     const firstFix = totalAttempts ? Math.round(100 * completed.filter(job => !job.isRevisit && job.revenue > 0).length / totalAttempts) : null;
     const margin = revenue ? Math.round((revenue - labor - overtimeCost - state.fees) / revenue * 100) : null;
     const capacity = state.techs.reduce((total, tech) => total + Math.max(0, Math.min(state.now, tech.end) - tech.start), 0);
-    const score = Math.min(state.incidents ? 69 : 100, Math.round(
-      40 * completed.length / state.jobs.length + 25 * onTime / Math.max(1, onTime + missed) +
-      state.customer * 0.25 + 10 * (remaining.length ? handoffs / remaining.length : 1)));
+    const countable = state.jobs.filter(job => job.status === "Completed" || (!job.protected && job.arrived + job.duration + 60 <= 480));
+    const scoreParts = { completion: 40 * completed.length / Math.max(1, countable.length),
+      response: 25 * onTime / Math.max(1, onTime + missed), satisfaction: state.customer * 0.25,
+      handoff: 10 * (remaining.length ? handoffs / remaining.length : 1) };
+    const score = Math.min(state.incidents ? 69 : 100, Math.round(Object.values(scoreParts).reduce((a, b) => a + b, 0)));
     return { completed, remaining, revenue, scheduled, atRisk, labor, overtimeCost, onTime, missed, handoffs,
-      updated, firstFix, margin,
+      updated, firstFix, margin, scoreParts, countable: countable.length,
       utilization: capacity ? Math.min(100, Math.round(sum(active, worked) / capacity * 100)) : 0,
       travel: sum(active, job => job.slot.travel), overtime: sum(active, overtime), score };
   }
 
-  const api = { sites, projects, checksFor, minute, create, log, quote, assign, place, unassign, advance, report, exerciseAlert };
+  function referenceSchedule(state) {
+    // A witnessed schedule proves these commitments can coexist in this snapshot.
+    // Missing a witness is unknown unless even the optimistic lower bound fails.
+    const work = { ...state, feed: [], jobs: state.jobs.map(job => ({ ...job, slot: job.slot && { ...job.slot },
+      obligations: [], communications: [] })) };
+    const reachable = [], impossible = [], unknown = [];
+    const orders = work.jobs.filter(job => job.status === "Queued")
+      .sort((a, b) => a.due - b.due || a.arrived - b.arrived || a.id - b.id);
+    for (const job of orders) {
+      const techs = work.techs.filter(tech => tech.tier >= job.tier && tech.skills.includes(job.skill));
+      if (!techs.some(tech => {
+        const earliest = Math.max(work.now, job.arrived, tech.start, tech.unavailable, job.releaseAt ?? 0);
+        return earliest <= job.due && earliest + Math.ceil(job.duration * (tech.tier === job.tier ? 1 : 0.9)) <= Math.min(480, job.vendorEnd ?? 480);
+      })) { impossible.push(job.id); continue; }
+      const candidate = techs.map(tech => quote(work, job, tech)).filter(slot => slot.start <= job.due &&
+        slot.end <= Math.min(480, job.vendorEnd ?? 480)).sort((a, b) => a.start - b.start || a.overtime - b.overtime)[0];
+      if (!candidate || !job.access || job.hold || checksFor(job).some(check => !job.checks.includes(check))) {
+        unknown.push(job.id);
+        continue;
+      }
+      job.slot = candidate;
+      job.status = "Scheduled";
+      reachable.push(job.id);
+    }
+    return { reachable, impossible, unknown };
+  }
+
+  function leadershipReport(state) {
+    const component = (weight, met, eligible, note) => ({ weight, met, eligible, note,
+      points: eligible ? weight * met / eligible : null });
+    const reference = state.reference ?? { reachable: [], impossible: [], unknown: [] };
+    const assessedOrders = state.jobs.filter(job => reference.reachable.includes(job.id) && !job.protected && (job.due <= state.now || state.now >= 480));
+    const communication = [];
+    for (const job of state.jobs) {
+      const types = new Set();
+      for (const item of job.obligations ?? []) {
+        // Optional promises and repeated obligations remain coaching evidence, not a way to farm points.
+        if (item.type === "followup" || item.optional || item.superseded || types.has(item.type)) continue;
+        types.add(item.type);
+        if (item.due <= state.now && !(["initial", "revised"].includes(item.type) && item.superseded)) communication.push(item);
+      }
+    }
+    const safety = state.jobs.filter(job => job.safetyResponsibility?.acknowledged !== undefined &&
+      job.safetyResponsibility.due <= state.now);
+    const safetyDone = safety.filter(job => {
+      const duty = job.safetyResponsibility;
+      return duty.escalatedAt !== undefined && duty.escalatedAt <= duty.due &&
+        duty.resolved !== undefined;
+    });
+    const unfinished = state.jobs.filter(job => job.status !== "Completed");
+    return {
+      reference,
+      recognition: coachingEvidence(state),
+      components: {
+        "Operational execution": component(25, assessedOrders.filter(job => job.status === "Completed" && job.responded <= job.due).length,
+          assessedOrders.length, "Completed and on time against the pre-shift witnessed plan. Protected orders excluded."),
+        "Financial performance": component(20, 0, 0, "Costs are visible; opportunity-equivalent routes are not reliably identifiable."),
+        "Customer communication": component(15, communication.filter(item => item.closed !== undefined && item.closed <= item.due).length,
+          communication.length, "First matured obligation per type and order. Voluntary promises are tracked separately."),
+        "Technician management": component(15, 0, 0, "Eligibility, time and travel are visible; equivalent workload and specialty trade-offs are not calibrated."),
+        "Leadership and accountability": component(15, safetyDone.length, safety.length,
+          "Acknowledged safety responsibilities escalated on time and resolved through authorized clearance. Transfers are measured under handoff."),
+        "Handoff quality": component(10, unfinished.filter(job => handoffQuality(job, state.handoffs[job.id]).complete).length,
+          unfinished.length, "Relevant fields match the current order. Legacy notes are not structured evidence.")
+      }
+    };
+  }
+
+  function coachingEvidence(state) {
+    const recovery = [], advocacy = [], resource = [];
+    for (const job of state.jobs) {
+      const handoff = state.handoffs[job.id];
+      const transferred = handoffQuality(job, handoff).complete;
+      const laterUpdate = at => at !== undefined && (job.communications ?? []).some(entry =>
+        entry.at >= at && ["initial", "revised", "delay", "followup", "escalation", "handoff"].includes(entry.type));
+      const lateResponse = job.missed && job.responded !== undefined;
+      if (lateResponse && laterUpdate(job.missedAt)) recovery.push({ id: job.id, type: "miss",
+        text: "Restored service and updated the customer after the miss. The original miss and satisfaction loss remain." });
+      else if (job.missed && transferred && laterUpdate(job.missedAt)) recovery.push({ id: job.id, type: "miss",
+        text: "Updated the customer and transferred ownership after the miss. The original consequences remain." });
+      if (job.protected && laterUpdate(job.displacedAt) && (job.slot || transferred)) recovery.push({ id: job.id, type: "external",
+        text: "Managed a disruption with a customer update and a replacement route or actionable handoff." });
+      const duty = job.safetyResponsibility;
+      const notified = job.fieldProtection?.contact;
+      if (duty && notified !== undefined && duty.escalatedAt !== undefined &&
+          (duty.resolved !== undefined || (job.hold && transferred))) {
+        const corrected = job.fieldProtection.contactAfterOverride;
+        if (!job.fieldProtection.overrideDuringHold || corrected) (corrected ? recovery : advocacy).push({ id: job.id, type: "safety",
+          text: corrected ? "Contacted the technician and followed the clearance or handoff process after the unsafe instruction. The critical remains." :
+            "Kept the technician informed and used the authority or handoff process for controlled release." });
+      }
+      const improvement = job.routeImprovement;
+      if (job.status === "Completed" && improvement && job.slot?.start === improvement.start &&
+          job.slot.tech === improvement.tech && !job.missed) resource.push({ id: job.id, type: "route",
+        text: `Completed on the revised plan with no later response: ${improvement.savedTravel} fewer drive minutes and ${improvement.savedOvertime} fewer overtime minutes projected across the compared routes.` });
+    }
+    return { recovery, advocacy, resource };
+  }
+
+  const api = { sites, projects, checksFor, minute, create, log, quote, assign, place, unassign, advance, report, exerciseAlert, safetyAction, clearHold,
+    communicationLabels, openCommunication, communicate, recordPromise, escalate, acknowledgeHazard, reportHazard, handoffQuality, referenceSchedule, leadershipReport, coachingEvidence };
   scope.DispatchMayhemOperations = api;
   if (typeof module !== "undefined") module.exports = api;
 })(globalThis);
@@ -1169,6 +1517,17 @@
   const difficulties = [
     level.name, "Chaos Coordinator", "Controlled Chaos", "Dispatch Boss", "Survive the Shift"
   ];
+  const pillars = {
+    Operations: "Dispatch is Operations",
+    Leadership: "Dispatch is Leadership",
+    Business: "Dispatch is Business",
+    Culture: "Dispatch is Culture",
+    Profession: "Dispatch is a Profession"
+  };
+  const rookiePillars = {
+    Safety: "Culture", Prioritization: "Operations", Routing: "Operations",
+    Profitability: "Business", "Customer communication": "Leadership", Handoffs: "Profession"
+  };
   const lessons = [
     ["Foundation · knowledge-based", "Recognize safe dispatch decisions.", "Answer ten multiple-choice calls.", "Choose the safest workable response.", "Decision points, six competencies and critical safety incidents.", "10-question shift"],
     ["Introductory · simulation", "Match skills, routes and response priorities.", "Assign six technicians on an hourly board.", "Cover urgent calls without creating conflicts.", "Completions, response targets, customer satisfaction and handoffs.", "12 work orders"],
@@ -1191,7 +1550,7 @@
     ["Move a booking", "Select the WO 002 booking, then click Wes at 11:00 or drag the booking there. The exact-time controls can also move it.", ".dm-schedule", "moved"],
     ["Recognize conflicts and late jobs", "An overlapping booking or insufficient travel produces a conflict and leaves your route intact. Dashed blocks flag response risk; MISSED means the target has passed.", ".dm-schedule"],
     ["Respond to an incoming alert", "Open the WO 003 alert in the operations feed and review its action or hold.", ".dm-dispatch-alerts", "alert"],
-    ["Communicate a realistic ETA", "Use Send ETA update on WO 003. Use escalation when manager coordination is needed. An ETA is a commitment, not creative writing.", ".dm-board-inspector", "updated"],
+    ["Communicate a realistic ETA", "Send the highlighted customer update for WO 003. New events can create new updates. An ETA is a commitment, not creative writing.", ".dm-board-inspector", "updated"],
     ["Advance, then pause", "Try Run clock, then Pause clock. In this exercise the clock advances once and waits for you to pause it.", ".dm-board-toolbar", "clock"],
     ["Finish a shift", "Technicians start and complete booked work as time advances. Finish shift appears when there is no work left or the shift ends. Document unfinished work first.", ".dm-board-toolbar"],
     ["Understand performance", "The report explains completed work, response targets, customer satisfaction and handoffs. Critical safety incidents cap challenge ranks. Tutorial mistakes stay in this exercise.", ".dm-board-metrics"]
@@ -1298,6 +1657,141 @@
       element.tabIndex = -1;
       element.focus();
     }
+    function eventText(event) {
+      return ops.minute(event.at) + " · " + (event.source || "Legacy event") + " · " + event.text +
+        " | Impact: " + (event.adjustment || "No direct points recorded") +
+        (event.correction ? " | Next action: " + event.correction : "");
+    }
+    function rookieEvent(event) {
+      const deltas = Object.keys(meters).filter(key => event.after[key] !== event.before[key]).map(key => {
+        const delta = event.after[key] - event.before[key];
+        return meters[key] + " " + (delta > 0 ? "+" : "") + delta;
+      });
+      return ops.minute(event.minute - 480) + " · " + event.id + " · Dispatch · " + event.label +
+        " | " + event.points + " points" + (event.critical ? "; critical decision" : "") +
+        (deltas.length ? "; " + deltas.join(", ") : "") + " | " + event.feedback;
+    }
+    function explain(title, text, entries = []) {
+      pause();
+      const dialog = add(root, "dialog", undefined, "dm-help-dialog");
+      dialog.setAttribute("aria-label", title);
+      add(dialog, "h3", title);
+      if (text) add(dialog, "p", text);
+      list(dialog, "Recorded decisions and consequences", entries);
+      button(dialog, "Close explanation", () => dialog.close());
+      const trigger = document.activeElement;
+      dialog.addEventListener("close", () => { dialog.remove(); if (activeLevel > 1 && !shift.done) board(); else trigger?.focus(); });
+      dialog.showModal();
+    }
+    function metricInfo(element, name, description, entries) {
+      const control = button(element, "", () => explain(name, description, entries));
+      control.className = "dm-metric-info";
+      control.setAttribute("aria-label", "Explain " + name);
+      control.title = "Explain " + name;
+    }
+    function communicationHistory(work, job) {
+      const pending = (job.obligations ?? []).filter(item => !item.done &&
+        (!["initial", "revised"].includes(item.type) || job.slot));
+      for (const item of pending) {
+        const label = guide && job.id === guide.alertDemo && item.type === "delay" ? "Send ETA update" :
+          "Send " + ops.communicationLabels[item.type].toLowerCase();
+        const control = button(work, label, () => {
+          if (ops.communicate(shift, job, item.type) && job.id === guide?.alertDemo) signal("updated");
+          board();
+        });
+        control.title = "Due " + ops.minute(item.due);
+        if (item.type === "delay" || pending.length === 1) control.dataset.guide = "eta";
+        add(work, "small", " Due " + ops.minute(item.due));
+      }
+      if (job.status !== "Completed" && !job.updated && !job.obligations?.some(item => item.optional) &&
+          !pending.some(item => ["initial", "revised", "delay"].includes(item.type)) && !guide) {
+        button(work, "Send proactive status update", () => {
+          const item = ops.openCommunication(shift, job, "delay");
+          item.optional = true;
+          ops.communicate(shift, job, "delay");
+          board();
+        });
+      }
+      const history = add(work, "details");
+      history.open = false;
+      add(history, "summary", "Communication history (" + (job.communications?.length ?? 0) + ")");
+      list(history, "Customer updates", (job.communications ?? []).map(entry => ops.minute(entry.at) + " · " +
+        ops.communicationLabels[entry.type] + (entry.eta !== undefined ? " · ETA " + ops.minute(entry.eta) : "") +
+        (entry.onTime ? " · on time" : " · after commitment")));
+      if (job.updated && !job.communications?.length) add(history, "p", "An ETA was recorded in a previous version. Timing was not stored.");
+      if (job.status !== "Completed" && job.communications?.length && shift.now < 480 &&
+          !job.obligations.some(item => item.type === "followup" && !item.done)) {
+        button(history, "Promise update in 30 minutes", () => {
+          if (ops.recordPromise(shift, job, Math.min(480, shift.now + 30))) feedback = "Next update promised. It is visible on this order.";
+          board();
+        });
+      }
+    }
+    function handoffForm(work, job) {
+      const handoff = add(work, "details");
+      const summary = add(handoff, "summary", "Operational handoff");
+      if (guide?.steps[guide.index][3] === "handoff") handoff.open = true;
+      const stored = shift.handoffs[job.id];
+      const draft = { status: job.status, ...(typeof stored === "object" && stored ? stored : {}) };
+      if (typeof stored === "string") add(handoff, "p", "Previous note: " + stored);
+      const fields = [
+        ["status", "Current status", ["Queued", "Scheduled", "In service"]],
+        ["owner", "Responsible owner"], ["action", "Outstanding action"], ["review", "Next review time", "time"]
+      ];
+      if (job.communications?.length || job.missed || job.callback) fields.push(["customer", "Customer communication status", ["updated", "not updated"]]);
+      if (job.hold) fields.push(["safety", "Safety restriction", ["maintain hold"]]);
+      if (job.missed || job.hold) fields.push(["contingency", "Contingency"]);
+      const inputs = new Map();
+      for (const [key, label, values] of fields) {
+        const row = add(handoff, "label", label);
+        const input = add(row, Array.isArray(values) ? "select" : "input");
+        if (Array.isArray(values)) {
+          add(input, "option", "Select…").value = "";
+          for (const value of values) add(input, "option", value);
+        } else input.type = values || "text";
+        input.value = draft[key] ?? "";
+        input.dataset.boardKey = "handoff-" + job.id + "-" + key;
+        input.addEventListener("input", () => {
+          if (!guide || guide.steps[guide.index][3] !== "handoff") return;
+          const next = [...inputs.values()].find(field => !field.value.trim());
+          root.querySelector(".dm-guide-target:not(.dm-guide-next)")?.classList.remove("dm-guide-target");
+          (next || saveButton).classList.add("dm-guide-target");
+        });
+        inputs.set(key, input);
+      }
+      const message = add(handoff, "p");
+      message.setAttribute("aria-live", "polite");
+      const saveButton = button(handoff, "Save handoff", () => {
+        const value = Object.fromEntries([...inputs].map(([key, input]) => [key, input.value.trim()]));
+        const quality = ops.handoffQuality(job, value);
+        shift.handoffs[job.id] = value;
+        if (mode === "challenge") save(saveKey, { shift, selected, coaching });
+        if (!quality.complete) {
+          message.textContent = "Draft saved. Review: " + quality.missing.join(", ") + ".";
+          return;
+        }
+        if (!job.obligations?.some(item => item.type === "handoff")) ops.openCommunication(shift, job, "handoff");
+        ops.log(shift, "#" + job.id + ": structured handoff saved, including next ownership.", { kind: "handoff",
+          adjustment: "Eligible if fields still match the unfinished order at shift end" });
+        signal("handoff");
+        board();
+      });
+      (guide?.steps[guide.index][3] === "handoff" ? inputs.get("owner") : summary).dataset.guide = "handoff";
+      if (stored && typeof stored === "object") {
+        const quality = ops.handoffQuality(job, stored);
+        message.textContent = quality.complete ? "Handoff complete." : "Review: " + quality.missing.join(", ") + ".";
+      }
+    }
+    function trainingCheck(job) {
+      if (!coaching) return false;
+      const missing = [...(!job.access ? ["site access"] : []), ...ops.checksFor(job).filter(check => !job.checks.includes(check))];
+      if (!job.hold && !missing.length) return false;
+      feedback = "Training check: " + (job.hold ? "keep the order on hold and review its clearance instructions." :
+        "confirm " + missing.join(", ") + " in Work order details before booking.");
+      if (shift.exercise) feedback += " No penalty in this exercise.";
+      ops.log(shift, "#" + job.id + ": " + feedback, { kind: "blocked", adjustment: "No score or safety adjustment" });
+      return true;
+    }
     function help() {
       const wasRunning = Boolean(timer);
       pause();
@@ -1331,6 +1825,18 @@
           "Challenge rank reflects completion, response targets, satisfaction and handoff coverage. Safety incidents cap rank. Revenue and labor calculations are fictional.",
           "Enter an owner and next action for unfinished orders. Finish shift appears when the shift ends or all work is complete. Practice may end whenever you choose."
         ]);
+        list(dialog, "Communication and continuity", [
+          "A booking, changed ETA, disruption, callback, completed job or saved handoff can create a customer update. Record each relevant update once; review its time and ETA in Communication history.",
+          "Promise another update when it is useful. The original promise stays visible if overdue; optional promises do not add ranking points.",
+          "For unfinished work, open Operational handoff. Record current status, a named owner, a concrete next action and a review time. Include restrictions or customer status when requested.",
+          "The leadership profile is experimental. The existing rank is still shown independently. Unassessed measures do not earn or lose points."
+        ]);
+        list(dialog, "Safety and accountability", [
+          "Reports and blocked bookings are not critical failures. Read the reason, maintain the hold, and route the decision to the designated authority.",
+          "A confirmed instruction to proceed despite a known safety hold is critical even though the simulator prevents release.",
+          "The weather clearance window is a game mechanic. Time passing is not real-world clearance. Record the simulated supervisor clearance only after escalation and when the control is available.",
+          "External route disruptions are labelled separately and protect the affected order from missed-response penalties. Use the Decision log and meter information buttons to review the impact."
+        ]);
         list(dialog, "Dispatch glossary", [
           "WO: work order. ETA: estimated arrival time. PM: preventive maintenance. RTU: rooftop unit.",
           "Controls: building automation equipment. Chiller: equipment that cools water for a building.",
@@ -1354,7 +1860,7 @@
       if (difficulty === 4) steps.splice(16, 0, ["Release a crane project",
         "Select WO 005. Verify site access and each release prerequisite, including permits and applicable approvals. Compare the vendor window and overtime before booking.", ".dm-board-inspector", "project"]);
       if (difficulty === 5) steps.splice(16, 0, ["Leave a usable handoff",
-        "Select an unfinished order and use Handoff owner and next action. Enter a named owner and what they should do next.", ".dm-board-inspector", "handoff"]);
+        "Use Operational handoff to record the current status, named owner, next action and review time, plus any relevant customer or safety details. Save the handoff.", ".dm-board-inspector", "handoff"]);
       if (track === "new") {
         const topics = {
           2: ["Select a work order", "Make your first assignment", "Try a timed booking", "Move a booking", "Understand performance"],
@@ -1502,6 +2008,10 @@
       add(bar, "p", "DISPATCH OPERATIONS", "dm-eyebrow");
       add(bar, "h2", "Dispatch Mayhem");
       add(bar, "p", "Think you can handle the chaos? Prove it.");
+      const beta = add(root, "aside", undefined, "dm-beta-notice");
+      beta.setAttribute("aria-label", "Public beta notice");
+      add(beta, "strong", "Public Beta | Version 3.3");
+      add(beta, "p", "Dispatch Mayhem is an educational simulation designed to develop operational judgment, decision-making and leadership. The experimental leadership profile is intended for coaching and development, not validated employment assessment or professional certification.");
       const toggle = button(bar, "Notification sounds", async () => {
         sound = !sound;
         toggle.setAttribute("aria-pressed", String(sound));
@@ -1656,16 +2166,71 @@
         "First-visit resolution · " + (stats.firstFix === null ? "not assessed" : stats.firstFix + "%"),
         "ETA updates sent · " + stats.updated
       ]) add(metrics, "span", label);
-      const metricHelp = ["Current simulated day and time", "Customer satisfaction falls when response targets are missed",
-        "Pressure from unassigned work and missed response targets", "Share of available field time used",
-        "Field time beyond regular shift hours", "Value of booked but unfinished work", "Value of completed work",
-        "Value of outstanding work", "Critical incidents cap challenge rank", "Revenue less simulated labor, overtime premium and fees",
-        "Share of completed visits resolved without a return trip", "Orders that received an ETA update"];
-      [...metrics.children].forEach((metric, index) => { metric.title = metricHelp[index]; });
+      const metricHelp = [
+        ["Clock", "The shift runs from 08:00 to 16:00. Run advances at the selected rate; stepping advances 15 minutes. Pause before reorganizing a route.", []],
+        ["Customer satisfaction", "Starts at 75. An assessable miss costs 12 points, or 4 if you sent an ETA update before it passed, with a floor of zero. Protected external disruptions do not deduct points. Update customers before the deadline.", ["response"]],
+        ["Chaos", "Six per queued order plus eight per missed response, capped at 100. Booking qualified work lowers the queue; disruptions can raise it. It does not directly affect the final score.", ["route", "response", "disruption", "arrival"]],
+        ["Utilization / technician efficiency", "Elapsed service and driving minutes divided by elapsed regular shift capacity, rounded and capped at 100%. This measures use of time, including driving, not productive efficiency. Compare routes and group nearby work.", ["route", "completion"]],
+        ["Overtime", "Actual travel and work minutes past a technician’s normal shift. The premium is half base labor rate in addition to regular labor. Move nonurgent work to available regular hours.", ["route", "finance"]],
+        ["Revenue scheduled", "Total job value of unfinished orders with a booking. It rises when work is booked and falls when work finishes or is returned to queue.", ["route", "completion", "disruption"]],
+        ["Revenue completed", "Total value of completed work. A return visit carries the original revenue forward. Verify parts and prerequisites to protect completion.", ["completion", "disruption"]],
+        ["Revenue at risk", "Total job value of all unfinished work, including booked orders. It falls on completion and can rise on new arrivals. Review high-value open work after urgent and safety needs.", ["arrival", "completion", "disruption"]],
+        ["Safety", "Only a confirmed instruction to proceed against a known hold adds a board critical. A report or blocked booking adds none. Criticals cap the challenge score at 69. Maintain holds and request authorized clearance.", ["safety", "blocked"]],
+        ["Profitability", "Contribution margin is completed revenue less elapsed labor, overtime premiums and fees, divided by completed revenue. No revenue means no percent. This is separate from rank. Compare travel and overtime; never trade clearance for cost.", ["route", "finance", "completion"]],
+        ["First-visit resolution", "Completed original revenue-retaining calls divided by all completed visits. A return visit lowers the rate; incomplete repair may be externally reported. Review parts and access before dispatch.", ["completion", "disruption"]],
+        ["Customer updates", "Counts orders with a qualifying pre-deadline ETA or delay update. Review the order history for separate revisions, callbacks and promised follow-ups.", ["response", "communication"]]
+      ];
+      [...metrics.children].forEach((metric, index) => {
+        const [name, description, kinds] = metricHelp[index];
+        metricInfo(metric, name, description, shift.feed.filter(event => kinds.includes(event.kind)).slice(-4).reverse().map(eventText));
+      });
       if (shift.done) {
         const summary = difficulties[shift.level - 1] + " · " + stats.score + "/100 · " + rank +
           " · " + stats.completed.length + " completed · " + critical + " critical safety incidents";
         add(root, "p", summary);
+        const leadership = ops.leadershipReport(shift);
+        add(root, "p", "Leadership profile · Experimental coaching feedback shown alongside the existing rank. Not-assessed components are not redistributed.");
+        list(root, "Operational leadership profile", Object.entries(leadership.components).map(([name, part]) =>
+          name + " (" + part.weight + "% proposed) · " + (part.eligible ? part.met + "/" + part.eligible + " · " +
+            part.points.toFixed(2) + " preview points" : "Not assessed") + " · " + part.note));
+        const { recovery, advocacy, resource } = leadership.recognition;
+        list(root, "Responsible recovery", recovery.map(item => "#" + item.id + " · " + item.text));
+        list(root, "Technician advocacy and resource stewardship", [...advocacy, ...resource].map(item => "#" + item.id + " · " + item.text));
+        list(root, "Reference feasibility at shift start", [
+          "Witnessed: " + (leadership.reference.reachable.join(", ") || "none"),
+          "Impossible even under optimistic bounds: " + (leadership.reference.impossible.join(", ") || "none"),
+          "Unresolved or competing: " + (leadership.reference.unknown.join(", ") || "none")
+        ]);
+        list(root, "Safety accountability", shift.jobs.filter(job => job.safetyResponsibility).map(job => {
+          const duty = job.safetyResponsibility;
+          return "#" + job.id + " · " + (duty.acknowledged === undefined ? "Reported; acknowledgement not evidenced" :
+            duty.omission ? "Escalation commitment missed (coaching only)" : "Acknowledged") +
+            (duty.escalatedAt === undefined ? "" : " · escalated " + ops.minute(duty.escalatedAt)) +
+            (duty.resolved !== undefined ? " · authorized clearance recorded" :
+              ops.handoffQuality(job, shift.handoffs[job.id]).complete ? " · active restriction handed off" : " · unresolved");
+        }));
+        list(root, "Financial and technician review", shift.jobs.flatMap(job => (job.routeEvidence ?? []).slice(-1).map(route =>
+          "#" + job.id + " · " + route.tech + " (tier " + route.tier + ", " + route.skill + ") · " +
+          route.travel + " min drive · " + route.overtime + " min projected overtime · " + money(route.labor) +
+          " projected labor" + (route.alternative ? " · comparison: " + route.alternative.tech + " at " + ops.minute(route.alternative.start) +
+            ", " + route.alternative.travel + " min drive. Review other commitments before calling a difference avoidable." :
+            " · no other qualified append option met the modeled windows at booking time."))));
+        list(root, "Communication and ownership coaching", shift.jobs.flatMap(job => (job.obligations ?? [])
+          .filter(item => !item.superseded && item.due <= shift.now && (item.closed === undefined || item.closed > item.due))
+          .map(item => "#" + job.id + " · " + ops.communicationLabels[item.type] + " due " + ops.minute(item.due) +
+            (item.closed === undefined ? " · still open" : " · sent late"))));
+        list(root, "External protections", shift.jobs.filter(job => job.protected).map(job =>
+          "#" + job.id + " · protected from new response penalties" +
+          (job.displacedAt !== undefined ? " after " + ops.minute(job.displacedAt) : "") +
+          (job.slot ? " · rebooked for " + ops.minute(job.slot.start) :
+            ops.handoffQuality(job, shift.handoffs[job.id]).complete ? " · moved to named handoff" : " · recovery or handoff still open") +
+          (job.communications?.some(entry => entry.type === "delay" && entry.at >= (job.displacedAt ?? 0)) ?
+            " · customer notified" : " · no delay notification documented after disruption")));
+        list(root, "Score breakdown", Object.entries(stats.scoreParts).map(([part, value]) => part + " · " + value.toFixed(2) + " raw points")
+          .concat(critical ? ["Critical safety cap: 69. See the recorded decisions below."] : []));
+        add(root, "p", stats.countable + " orders counted for completion · " + shift.jobs.filter(job => job.protected).length +
+          " externally protected · " + stats.updated + " ETA updates · " + shift.jobs.filter(job => job.escalated).length + " manager escalations · " +
+          stats.utilization + "% technician utilization");
         add(root, "p", stats.onTime + " response windows met · " + stats.missed + " missed · " +
           stats.remaining.length + " unfinished · " + stats.handoffs + " documented handoffs");
         add(root, "p", "Labor " + money(stats.labor) + " · Overtime premium " + money(stats.overtimeCost) +
@@ -1673,18 +2238,33 @@
           " · Contribution before materials and overhead " + money(stats.revenue - stats.labor - stats.overtimeCost - (shift.fees || 0)));
         badgesView(root, badges);
         list(root, "Unfinished work", stats.remaining.map(job => "#" + job.id + " " + job.issue +
-          " · " + (shift.handoffs[job.id] || "No handoff documented")));
+          " · " + (typeof shift.handoffs[job.id] === "string" ? "Legacy note: " + shift.handoffs[job.id] :
+            ops.handoffQuality(job, shift.handoffs[job.id]).complete ? shift.handoffs[job.id].owner + " · " +
+            shift.handoffs[job.id].action + " · review " + shift.handoffs[job.id].review :
+            "Needs " + ops.handoffQuality(job, shift.handoffs[job.id]).missing.join(", "))));
         list(root, "Recommended training", [
-          ...(critical ? ["Access, release authorizations and stop-work procedures"] : []),
-          ...(stats.missed ? ["Response triage and proactive ETA updates"] : []),
-          ...(stats.remaining.length > stats.handoffs ? ["Documented ownership for unfinished work"] : [])
+          pillars.Operations + " · " + (stats.missed ? "Recheck qualified arrival and triage by impact before committing an ETA." :
+            "Review one high-priority commitment against the reference and explain why your route worked."),
+          pillars.Leadership + " · " + (recovery.length ? "Review how you recovered ownership and customer confidence; identify an earlier intervention." :
+            "Identify a genuine blocker, assign responsibility, and agree when to check again."),
+          pillars.Business + " · " + (resource.length ? "Compare the final route to the original and verify the same commitments were met." :
+            "Compare travel, regular hours and necessary overtime before moving work. Keep critical service commitments explicit."),
+          pillars.Culture + " · " + (critical ? "Review unsafe instructions and practice maintaining the hold while the proper authority clears it." :
+            "Protect the field team: contact the technician, communicate the hold, and escalate without pressure to proceed."),
+          pillars.Profession + " · " + (stats.remaining.length > stats.handoffs ? "Improve unfinished handoffs with a named owner, clear next action and review time." :
+            "Review whether another dispatcher could act from your handoff without repeating your investigation.")
         ]);
         list(root, "Operational strengths", [
           ...(stats.onTime >= 4 && !stats.missed ? ["Response triage"] : []),
           ...(stats.completed.length >= 5 && stats.travel <= 25 * stats.completed.length ? ["Route efficiency"] : []),
           ...(stats.remaining.length && stats.handoffs === stats.remaining.length ? ["Handoff coverage"] : [])
         ]);
-        list(root, "Decision history", shift.feed.map(event => ops.minute(event.at) + " · " + event.text));
+        list(root, "Critical safety decisions and corrective actions", shift.feed.filter(event => event.kind === "safety" &&
+          event.adjustment?.startsWith("+1")).map(eventText));
+        list(root, "External events", shift.feed.filter(event => event.source === "External").map(eventText));
+        list(root, "Documented actions and missed opportunities", shift.feed.filter(event =>
+          ["response", "blocked", "communication", "route"].includes(event.kind)).map(eventText));
+        list(root, "Decision history", shift.feed.map(eventText));
         button(root, "Print report", () => window.print());
         button(root, "Show shareable score", () => {
           const field = add(root, "input");
@@ -1724,6 +2304,8 @@
         advance.disabled = Boolean(guide);
         advance.title = "Advance simulated time by 15 minutes without starting a countdown";
         button(controls, mode === "challenge" ? "Save and return to lobby" : "Return to lobby", () => lobby(true));
+        button(controls, "Decision log", () => explain("Decision and consequence log",
+          "Time and source distinguish your actions, external changes and automatic outcomes.", [...shift.feed].reverse().map(eventText)));
         if (!guide && (mode === "practice" || shift.now >= 480 || stats.remaining.length === 0)) button(controls, mode === "practice" ? "Finish Practice" : "Finish shift", () => {
           pause();
           shift.done = true;
@@ -1782,6 +2364,7 @@
         if (job.slot) add(work, "p", shift.techs[job.slot.tech].name + " · " + ops.minute(job.slot.start) + "–" +
           ops.minute(job.slot.end) + " · " + job.slot.travel + " min travel · " + job.status);
         if (job.missed) add(work, "p", "Response deadline missed", "dm-urgent");
+        if (job.protected) add(work, "p", "External disruption protection · No new missed-response penalty this shift. Keep the customer informed and document next ownership.");
         if (shift.now < 480 && (job.status === "Queued" || (job.status === "Scheduled" && job.slot.depart >= shift.now))) {
           const editor = add(work, "details");
           add(editor, "summary", "Book or move to an exact time");
@@ -1812,17 +2395,34 @@
         }).dataset.guide = "access";
         if (job.hold) {
           add(work, "p", job.hold + (job.holdUntil ? " · available after " + ops.minute(job.holdUntil) : ""));
-          const release = button(work, job.hold, () => {
-            if (!job.holdUntil) {
-              job.partsVerified = true;
-              shift.resolvedEvents.parts = true;
+          const hazardous = Boolean(job.hazard || job.holdUntil);
+          if (hazardous) add(work, "p", "Reported hazard · Release is blocked. Dispatch cannot declare conditions safe. Maintain the hold, contact the technician and escalate for a clearance report.", "dm-urgent");
+          const duty = job.safetyResponsibility;
+          if (duty) {
+            add(work, "p", job.escalated ? "Escalated · awaiting authorized clearance" :
+              duty.acknowledged === undefined ? "Escalation required · acknowledge receipt to start the assessment window" :
+              "Escalate by " + ops.minute(duty.due) + (duty.omission ? " · follow-up missed" : ""));
+            if (duty.acknowledged === undefined) button(work, "Acknowledge safety responsibility", () => {
+              ops.acknowledgeHazard(shift, job);
+              board();
+            });
+          }
+          for (const [label, action] of [["Maintain hold", "hold"], ["Request clarification", "clarify"], ["Contact technician", "contact"]]) {
+            button(work, label, () => { ops.safetyAction(shift, job, action); board(); });
+          }
+          if (hazardous && !job.overrideRecorded) button(work, "Direct work despite hold…", () => {
+            if (window.confirm("This simulated instruction disregards a known hazard. It cannot release the order and counts as a critical decision in Challenge. Send the instruction anyway?")) {
+              ops.safetyAction(shift, job, "override");
+              feedback = "Critical decision: instruction conflicts with a known safety hold. The order remains blocked. Maintain the hold, contact the technician and escalate.";
+              board();
             }
-            ops.log(shift, "#" + job.id + " · " + job.hold + ".");
-            delete job.hold;
-            delete job.holdUntil;
+          });
+          const release = button(work, hazardous ? "Record supervisor clearance" : job.hold, () => {
+            ops.clearHold(shift, job);
             board();
           });
-          release.disabled = Boolean(job.holdUntil && job.holdUntil > shift.now);
+          release.disabled = hazardous && (!job.escalated || !job.holdUntil || job.holdUntil > shift.now);
+          if (release.disabled) add(work, "p", "Await the clearance window and escalate to the duty manager first.");
         }
         if (job.project) add(work, "p", (job.project === "crane" ? "Crane vendor" : "Subcontractor") +
           " window · " + ops.minute(job.releaseAt) + "–" + ops.minute(job.vendorEnd));
@@ -1837,36 +2437,13 @@
           control.dataset.guide = "project";
         }
         add(work, "h4", "Customer communication and escalation");
-        const update = button(work, job.updated ? "ETA update sent" : "Send ETA update", () => {
-          job.updated = true;
-          if (job.id === guide?.alertDemo) signal("updated");
-          ops.log(shift, "#" + job.id + " customer advised of status and next update.");
-          board();
-        });
-        update.disabled = job.updated || job.status === "Completed";
-        update.dataset.guide = "eta";
+        communicationHistory(work, job);
         const escalate = button(work, job.escalated ? "Escalation recorded" : "Escalate to duty manager", () => {
-          job.escalated = true;
-          ops.log(shift, "#" + job.id + " routed to the duty manager for coordination. Dispatch retains ownership until handoff.");
+          ops.escalate(shift, job);
           board();
         });
         escalate.disabled = job.escalated || job.status === "Completed";
-        if (job.status !== "Completed") {
-          const handoff = add(work, "label", "Handoff owner and next action ");
-          const note = add(handoff, "input");
-          note.dataset.guide = "handoff";
-          note.value = shift.handoffs[job.id] || "";
-          note.addEventListener("input", () => {
-            shift.handoffs[job.id] = note.value.trim();
-            if (mode === "challenge") save(saveKey, { shift, selected, coaching });
-            if (guide && note.value.trim().length >= 6 && !guide.events.has("handoff")) {
-              signal("handoff");
-              root.querySelector(".dm-guide")?.remove();
-              root.querySelector(".dm-guide-target")?.classList.remove("dm-guide-target");
-              tutorialPanel();
-            }
-          });
-        }
+        if (job.status !== "Completed") handoffForm(work, job);
         if (job.status === "Scheduled" && job.slot.depart >= shift.now) button(work, "Return booking to queue", () => {
           practiceAction(() => { ops.unassign(shift, job); return "Booking has returned to the queue."; });
           board();
@@ -1910,8 +2487,11 @@
     }
 
     function bookAt(job, tech, start) {
+      if (trainingCheck(job)) return;
       const previous = job.slot;
       feedback = practiceAction(() => ops.place(shift, job, tech, start));
+      if (feedback.startsWith("Conflict")) ops.log(shift, "#" + job.id + ": " + feedback,
+        { kind: "route", adjustment: "No score change; previous route retained" });
       if (job.id === 1 && job.slot) signal("assigned");
       if (job.id === 2 && job.slot && job.slot !== previous && job.slot.start >= 120) signal("timed");
       if (job.id === 2 && previous && job.slot.start >= 180 &&
@@ -1975,7 +2555,7 @@
         add(label, "small", "Starts at " + ops.sites[tech.site][0]);
         if (selectedJob.status === "Queued" && quote.qualified && shift.now < 480) {
           const assign = button(label, "Assign · " + ops.minute(quote.start) + " · " + quote.travel + "m drive", () => {
-            feedback = practiceAction(() => ops.assign(shift, selectedJob, tech));
+            if (!trainingCheck(selectedJob)) feedback = practiceAction(() => ops.assign(shift, selectedJob, tech));
             if (selectedJob.id === 1 && selectedJob.slot) signal("assigned");
             board();
           });
@@ -2058,6 +2638,12 @@
       add(stats, "p", "Critical safety incidents · " + criticalCount, criticalCount ? "dm-urgent" : "dm-muted");
       for (const [key, name] of Object.entries(meters)) {
         const label = add(stats, "label", name + " · " + values[key] + "%");
+        metricInfo(label, name, "This meter starts at " + ({ chaos: 35, customer: 60, tech: 60, profit: 60, safety: 70 })[key] +
+          " and is capped between 0 and 100. Decisions apply scenario-specific adjustments. " +
+          (key === "chaos" ? "Lower is better. Triage, communicate and give unfinished work a clear owner." :
+            key === "safety" ? "Higher is better. Respect holds and follow authorized escalation. Critical choices separately limit Rookie rank." :
+            "Higher is better. Compare the feedback for decisions that raised or lowered this measure."),
+          run.history.filter(event => event.before[key] !== event.after[key]).slice(-4).reverse().map(rookieEvent));
         const meter = add(label, "meter");
         meter.min = 0;
         meter.max = 100;
@@ -2077,6 +2663,8 @@
           else fill.style.width = values[key] + "%";
         }
       }
+      button(stats, "Decision log", () => explain("Decision and consequence log",
+        "Each scenario shows points and applied meter changes after limits.", [...run.history].reverse().map(rookieEvent)));
       add(panel, "p", level.name, "dm-eyebrow");
       if (!scene) {
         const report = run.report();
@@ -2097,8 +2685,9 @@
         badgesView(panel, report.achievements);
         if (fresh.length) add(panel, "p", "New badges: " + fresh.join(", "));
         list(panel, "Critical mistakes", report.mistakes.map(event => event.title + " · " + event.label + " " + event.feedback));
-        list(panel, "Recommended training", report.recommendations.map(category => category.topic));
-        list(panel, "Decision history", run.history.map(event => event.title + " · " + event.label + " · " + event.feedback));
+        list(panel, "Recommended training", report.recommendations.map(category =>
+          pillars[rookiePillars[category.name]] + " · " + category.topic));
+        list(panel, "Decision history", run.history.map(rookieEvent));
         const actions = add(panel, "div", undefined, "dm-actions");
         if (!guide) button(actions, "Replay shift", start);
         button(actions, "Print report", () => window.print());
@@ -2124,12 +2713,12 @@
         const result = add(feedback, "h4", coaching ? "Decision logged · " + answer.points + " pts" : "Decision logged");
         if (answer.critical) add(feedback, "p", "Critical safety incident recorded", "dm-urgent");
         add(feedback, "p", "You chose: " + answer.label);
-        if (coaching || answer.critical) add(feedback, "p", answer.feedback);
+        add(feedback, "p", answer.feedback);
         const changes = Object.keys(meters).filter(key => answer.before[key] !== answer.after[key]).map(key => {
           const change = answer.after[key] - answer.before[key];
           return meters[key] + " " + (change > 0 ? "+" : "") + change;
         });
-        if (coaching && changes.length) add(feedback, "p", changes.join(" · "), "dm-muted");
+        if (changes.length) add(feedback, "p", answer.points + " points · " + changes.join(" · "), "dm-muted");
         button(panel, run.current ? "Next call" : "View results", () => {
           signal("next-call");
           if (run.current) notify(run.current.tier);
